@@ -11,6 +11,9 @@
 // ══════════════════════════════════════════════════════════════════════════════
 //  Globals
 // ══════════════════════════════════════════════════════════════════════════════
+// MH-ET LIVE MiniKit ESP32 onboard LED — solid = WiFi OK, rapid blink = disconnected
+static constexpr uint8_t PIN_ONBOARD_LED = 2;
+
 MotorState motorState;
 hw_timer_t *g_stepTimer = nullptr;
 
@@ -310,11 +313,11 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
       <label>Duration</label>
       <div class="hms-row">
         <div class="hms-col">
-          <input class="nbox" type="number" id="tH" min="0" max="99" value="0" oninput="syncParams()">
+          <input class="nbox" type="number" id="tH" min="0" max="99" value="1" oninput="syncParams()">
           <div class="hms-lbl">hours</div>
         </div>
         <div class="hms-col">
-          <input class="nbox" type="number" id="tM" min="0" max="59" value="1" oninput="syncParams()">
+          <input class="nbox" type="number" id="tM" min="0" max="59" value="0" oninput="syncParams()">
           <div class="hms-lbl">min</div>
         </div>
         <div class="hms-col">
@@ -324,7 +327,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
       </div>
     </div>
     <div class="prog-wrap">
-      <div class="prog-head"><span id="tLabel">0:00 / 1:00</span><span id="tPct">0%</span></div>
+      <div class="prog-head"><span id="tLabel">0:00 / 1:00:00</span><span id="tPct">0%</span></div>
       <div class="prog-track"><div class="prog-fill" id="tFill"></div></div>
     </div>
   </div>
@@ -346,7 +349,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 <script>
 // ── State ─────────────────────────────────────────────────────────
 const S = {running:false,speed_rpm:60,direction:'CW',
-           mode:'CONTINUOUS',target_revs:100,duration_sec:60};
+           mode:'CONTINUOUS',target_revs:100,duration_sec:3600};
 
 // ── Gauge arc (path length ≈ 277 for the semicircle used) ─────────
 const ARC = 277;
@@ -478,16 +481,22 @@ poll();
 //  WiFi
 // ══════════════════════════════════════════════════════════════════════════════
 static void wifiConnect() {
+    pinMode(PIN_ONBOARD_LED, OUTPUT);
+    digitalWrite(PIN_ONBOARD_LED, LOW);
+
     Serial.printf("\nConnecting to %s", WIFI_SSID);
     WiFi.mode(WIFI_STA);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     uint8_t tries = 0;
     while (WiFi.status() != WL_CONNECTED && tries < 30) {
+        digitalWrite(PIN_ONBOARD_LED, tries & 1);   // blink every 500 ms
         delay(500); Serial.print('.'); tries++;
     }
     if (WiFi.status() == WL_CONNECTED) {
+        digitalWrite(PIN_ONBOARD_LED, HIGH);         // solid = connected
         Serial.printf("\nConnected — http://%s\n", WiFi.localIP().toString().c_str());
     } else {
+        digitalWrite(PIN_ONBOARD_LED, LOW);
         Serial.println("\nWiFi failed — rebooting in 5 s");
         delay(5000); ESP.restart();
     }
@@ -526,12 +535,17 @@ static void handleControl(AsyncWebServerRequest *req,
     bool  wantRunning = doc["running"]   | motorState.running;
     auto  newRpm      = (uint32_t)(doc["speed_rpm"] | (int)motorState.speed_rpm);
     const char* dir   = doc["direction"] | "";
-    auto  newMode     = (RunMode)(doc["mode"] | (int)motorState.mode);
 
     // Update non-locked parameters
     motorState.target_revs  = doc["target_revs"]  | motorState.target_revs;
     motorState.duration_sec = doc["duration_sec"] | motorState.duration_sec;
-    motorState.mode         = newMode;
+    // Mode is sent as a string from JS — parse explicitly (numeric cast silently fails)
+    {
+        const char* modeStr = doc["mode"] | "";
+        if      (strcmp(modeStr, "BY_REVOLUTIONS") == 0) motorState.mode = RunMode::BY_REVOLUTIONS;
+        else if (strcmp(modeStr, "BY_TIMER")       == 0) motorState.mode = RunMode::BY_TIMER;
+        else if (strcmp(modeStr, "CONTINUOUS")     == 0) motorState.mode = RunMode::CONTINUOUS;
+    }
 
     // Direction only changeable while stopped
     if (!motorState.running) {
@@ -588,6 +602,19 @@ void setup() {
 void loop() {
     // ── LED update — runs every iteration for smooth ~50 fps animation ───────
     ledsUpdate();
+
+    // ── Onboard LED: solid = WiFi connected, rapid blink = disconnected ───────
+    {
+        static uint32_t wifiLedMs = 0;
+        static bool     wifiLedOn = false;
+        uint32_t n = millis();
+        if (WiFi.status() == WL_CONNECTED) {
+            if (!wifiLedOn) { wifiLedOn = true; digitalWrite(PIN_ONBOARD_LED, HIGH); }
+        } else if (n - wifiLedMs >= 200) {
+            wifiLedMs = n; wifiLedOn = !wifiLedOn;
+            digitalWrite(PIN_ONBOARD_LED, wifiLedOn ? HIGH : LOW);
+        }
+    }
 
     // ── Slower checks every 500 ms ────────────────────────────────────────────
     static uint32_t lastSlowMs = 0;

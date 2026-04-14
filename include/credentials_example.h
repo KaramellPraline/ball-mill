@@ -1,7 +1,7 @@
-// Copy this file to credentials.h and fill in your values.
-// credentials.h is listed in .gitignore and will never be committed.
-
+// Template for a network credentials file.
+// Copy to the shared credentials folder as <NetworkName>.h,
+// update credentials.h to #include it, and fill in your values.
+// The credentials folder is never committed to git.
 #pragma once
-
 #define WIFI_SSID     "YourNetworkName"
 #define WIFI_PASSWORD "YourPassword"

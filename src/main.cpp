@@ -5,6 +5,8 @@
 
 #include "credentials.h"
 #include "motor.h"
+#include "leds.h"
+#include "discord_notifier.h"
 
 // ══════════════════════════════════════════════════════════════════════════════
 //  Globals
@@ -141,7 +143,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTMLEOF(
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
   --bg:#07090f;--card:rgba(255,255,255,.04);--border:rgba(255,255,255,.09);
-  --accent:#00c8ff;--green:#00e87a;--red:#ff3d55;
+  --accent:#cc0018;--green:#00e87a;--red:#ff1a33;
   --text:#c4d4ee;--dim:#405070;--dim2:#253040;
 }
 body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);
@@ -173,20 +175,23 @@ input[type=range]{flex:1;-webkit-appearance:none;height:5px;
   background:var(--dim2);border-radius:3px;outline:none}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;
   background:var(--accent);border-radius:50%;cursor:pointer;
-  box-shadow:0 0 10px rgba(0,200,255,.45)}
+  box-shadow:0 0 10px rgba(200,0,25,.45)}
 .nbox{width:68px;background:rgba(255,255,255,.06);border:1px solid var(--border);
   border-radius:8px;color:var(--text);font-size:1rem;text-align:center;
   padding:.38rem .2rem;outline:none}
 .nbox:focus{border-color:var(--accent)}
 .nbox.wide{width:100%}
 .unit{color:var(--dim);font-size:.85rem;flex-shrink:0}
+.hms-row{display:flex;gap:.6rem;margin-top:.1rem}
+.hms-col{display:flex;flex-direction:column;align-items:center;flex:1}
+.hms-lbl{font-size:.72rem;color:var(--dim);margin-top:.25rem;letter-spacing:1px}
 
 /* ── direction buttons ───────────────────────────── */
 .drow{display:flex;gap:.7rem}
 .dbtn{flex:1;padding:.72rem;background:rgba(255,255,255,.03);
   border:1px solid var(--border);color:var(--dim);
   border-radius:11px;font-size:.95rem;cursor:pointer;transition:all .18s}
-.dbtn.on{background:rgba(0,200,255,.12);border-color:var(--accent);color:var(--accent);font-weight:600}
+.dbtn.on{background:rgba(200,0,25,.14);border-color:var(--accent);color:var(--accent);font-weight:600}
 .dbtn:disabled{opacity:.35;cursor:not-allowed}
 
 /* ── mode tabs ───────────────────────────────────── */
@@ -194,7 +199,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 .tab{flex:1;padding:.55rem .25rem;background:rgba(255,255,255,.03);
   border:1px solid var(--border);color:var(--dim);
   border-radius:9px;font-size:.73rem;cursor:pointer;transition:all .18s;line-height:1.3}
-.tab.on{background:rgba(0,200,255,.1);border-color:var(--accent);color:var(--accent)}
+.tab.on{background:rgba(200,0,25,.12);border-color:var(--accent);color:var(--accent)}
 .panel{display:none}.panel.vis{display:block}
 .hint{color:var(--dim);font-size:.88rem;line-height:1.5}
 .field{margin-bottom:.9rem}
@@ -204,15 +209,15 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 .prog-wrap{margin-top:.6rem}
 .prog-head{display:flex;justify-content:space-between;font-size:.78rem;color:var(--dim);margin-bottom:.38rem}
 .prog-track{height:7px;background:var(--dim2);border-radius:4px;overflow:hidden}
-.prog-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--green));
+.prog-fill{height:100%;background:linear-gradient(90deg,#cc0018,#ff5500);
   width:0%;border-radius:4px;transition:width .5s ease}
 
 /* ── main button ─────────────────────────────────── */
 #mainBtn{width:100%;padding:1.05rem;font-size:1.1rem;font-weight:700;
   letter-spacing:3px;border:none;border-radius:14px;cursor:pointer;
   transition:all .2s;margin-bottom:.9rem}
-#mainBtn.go{background:linear-gradient(135deg,#0062cc,#00c8ff);color:#fff;
-  box-shadow:0 4px 22px rgba(0,150,255,.35)}
+#mainBtn.go{background:linear-gradient(135deg,#8b0010,#cc0018);color:#fff;
+  box-shadow:0 4px 22px rgba(200,0,25,.35)}
 #mainBtn.stop{background:linear-gradient(135deg,#bb1a2e,#ff3d55);color:#fff;
   box-shadow:0 4px 22px rgba(255,50,80,.35)}
 #mainBtn:active{transform:scale(.97)}
@@ -242,8 +247,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
     <svg viewBox="0 0 220 132" width="100%" style="max-width:260px">
       <defs>
         <linearGradient id="gg" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#00c8ff"/>
-          <stop offset="100%" stop-color="#00e87a"/>
+          <stop offset="0%" stop-color="#cc0018"/>
+          <stop offset="100%" stop-color="#ff5500"/>
         </linearGradient>
       </defs>
       <!-- bg arc: centre (110,112) r=85, from 210° to 330° = 240° sweep -->
@@ -302,8 +307,21 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 
   <div class="panel" id="pBY_TIMER">
     <div class="field">
-      <label>Duration (seconds)</label>
-      <input class="nbox wide" type="number" id="tSecs" min="1" value="60" oninput="syncParams()">
+      <label>Duration</label>
+      <div class="hms-row">
+        <div class="hms-col">
+          <input class="nbox" type="number" id="tH" min="0" max="99" value="0" oninput="syncParams()">
+          <div class="hms-lbl">hours</div>
+        </div>
+        <div class="hms-col">
+          <input class="nbox" type="number" id="tM" min="0" max="59" value="1" oninput="syncParams()">
+          <div class="hms-lbl">min</div>
+        </div>
+        <div class="hms-col">
+          <input class="nbox" type="number" id="tS" min="0" max="59" value="0" oninput="syncParams()">
+          <div class="hms-lbl">sec</div>
+        </div>
+      </div>
     </div>
     <div class="prog-wrap">
       <div class="prog-head"><span id="tLabel">0:00 / 1:00</span><span id="tPct">0%</span></div>
@@ -380,8 +398,11 @@ function setMode(m) {
 
 // ── Mode parameters ───────────────────────────────────────────────
 function syncParams() {
-  S.target_revs  = +document.getElementById('tRevs').value  || 100;
-  S.duration_sec = +document.getElementById('tSecs').value  || 60;
+  S.target_revs = +document.getElementById('tRevs').value || 100;
+  const h = +document.getElementById('tH').value || 0;
+  const m = +document.getElementById('tM').value || 0;
+  const s = +document.getElementById('tS').value || 0;
+  S.duration_sec = (h*3600 + m*60 + s) || 60;
   clearTimeout(dTimer); dTimer = setTimeout(push, 300);
 }
 
@@ -403,7 +424,10 @@ function applyRunUI() {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────
-function fmt(s) { return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+function fmt(s) {
+  const h=Math.floor(s/3600),m=Math.floor(s%3600/60),sc=s%60;
+  return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(sc).padStart(2,'0');
+}
 
 function push() {
   fetch('/api/control',{method:'POST',
@@ -521,7 +545,7 @@ static void handleControl(AsyncWebServerRequest *req,
     }
 
     // Start / stop transitions
-    if (wantRunning && !motorState.running) motorStart();
+    if (wantRunning && !motorState.running) { motorStart(); discordOnStart(); }
     else if (!wantRunning && motorState.running) motorStop();
 
     req->send(200, "application/json", "{\"ok\":true}");
@@ -532,8 +556,22 @@ static void handleControl(AsyncWebServerRequest *req,
 // ══════════════════════════════════════════════════════════════════════════════
 void setup() {
     Serial.begin(115200);
+    ledsSetup();      // LEDs on before WiFi so the spinner shows during connect
     motorSetup();
     wifiConnect();
+
+    // NTP time sync — needed for accurate Discord finish-time estimates
+    configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);  // Central European Time + DST
+    tzset();
+    {
+        struct tm ti; uint8_t n = 8;
+        while (!getLocalTime(&ti) && n--) delay(500);
+        char buf[12]; strftime(buf, sizeof(buf), "%H:%M:%S", &ti);
+        Serial.printf("Time: %s\n", buf);
+    }
+
+    discordOnBoot(WiFi.localIP().toString());
 
     server.on("/",            HTTP_GET,  handleRoot);
     server.on("/api/status",  HTTP_GET,  handleStatus);
@@ -548,26 +586,39 @@ void setup() {
 }
 
 void loop() {
-    // ── Safety: stop motor if WiFi lost for > 10 s ──────────────────────────
+    // ── LED update — runs every iteration for smooth ~50 fps animation ───────
+    ledsUpdate();
+
+    // ── Slower checks every 500 ms ────────────────────────────────────────────
+    static uint32_t lastSlowMs = 0;
     static uint32_t lastWifiOk = 0;
-    if (WiFi.status() == WL_CONNECTED) {
-        lastWifiOk = millis();
-    } else if (millis() - lastWifiOk > 10000 && motorState.running) {
-        Serial.println("[SAFETY] WiFi lost — stopping motor");
-        motorStop();
+    uint32_t now = millis();
+
+    if (now - lastSlowMs >= 500) {
+        lastSlowMs = now;
+
+        // WiFi watchdog
+        if (WiFi.status() == WL_CONNECTED) {
+            lastWifiOk = now;
+        } else if (now - lastWifiOk > 10000 && motorState.running) {
+            Serial.println("[SAFETY] WiFi lost — stopping motor");
+            motorStop();
+        }
+
+        // Run-mode completion
+        if (motorCheckDone()) {
+            uint32_t elapsed = motorElapsedSec();
+            uint32_t revs    = (uint32_t)g_revCount;
+            Serial.printf("[DONE] Mode %d — rev=%lu elapsed=%lus\n",
+                          (int)motorState.mode, (unsigned long)revs, (unsigned long)elapsed);
+            discordOnFinish(elapsed, revs);
+            motorStop();
+        }
+
+        // Decay measured RPM if no Lichtschranke pulse for 3 s
+        if (!motorState.running || micros() - g_lastRevUs > 3000000UL)
+            g_measuredRpm = 0.0f;
     }
 
-    // ── Run-mode completion check (done in main loop, not ISR) ──────────────
-    if (motorCheckDone()) {
-        Serial.printf("[DONE] Mode %d finished — rev=%lu elapsed=%lu\n",
-                      (int)motorState.mode, (unsigned long)g_revCount, motorElapsedSec());
-        motorStop();
-    }
-
-    // ── Decay measured RPM if no pulse for 3 s (motor actually stopped) ─────
-    if (!motorState.running || micros() - g_lastRevUs > 3000000UL) {
-        g_measuredRpm = 0.0f;
-    }
-
-    delay(200);
+    delay(20);   // ~50 fps for LED animations
 }

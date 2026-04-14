@@ -6,275 +6,568 @@
 #include "credentials.h"
 #include "motor.h"
 
-// ── Web server ────────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+//  Globals
+// ══════════════════════════════════════════════════════════════════════════════
+MotorState motorState;
+hw_timer_t *g_stepTimer = nullptr;
+
+// ISR-safe variables — keep in DRAM, mark volatile
+volatile uint32_t g_revCount    = 0;
+volatile float    g_measuredRpm = 0.0f;
+volatile uint32_t g_lastRevUs   = 0;
+
+static volatile bool g_stepHigh = false;  // current STEP pin state
+
 AsyncWebServer server(80);
 
-// ── Embedded HTML/CSS/JS interface ───────────────────────────────────────────
-static const char INDEX_HTML[] PROGMEM = R"rawhtml(
+// ══════════════════════════════════════════════════════════════════════════════
+//  Interrupt service routines
+// ══════════════════════════════════════════════════════════════════════════════
+
+// Called at 2× step frequency — toggles STEP pin to produce square wave
+void IRAM_ATTR stepTimerISR() {
+    g_stepHigh = !g_stepHigh;
+    digitalWrite(PIN_STEP, g_stepHigh ? HIGH : LOW);
+}
+
+// Called once per revolution (FALLING edge of Lichtschranke)
+void IRAM_ATTR lichtschrankeISR() {
+    uint32_t now = micros();
+    uint32_t dt  = now - g_lastRevUs;
+    if (dt < 50000UL) return;           // debounce: ignore pulses < 50 ms
+
+    g_revCount++;
+    if (g_lastRevUs > 0 && dt < 10000000UL) {   // valid period < 10 s
+        g_measuredRpm = 60000000.0f / (float)dt;
+    }
+    g_lastRevUs = now;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Motor control
+// ══════════════════════════════════════════════════════════════════════════════
+
+// Recalculate timer period from motorState.speed_rpm and (re)arm the alarm
+void motorSetSpeed(uint32_t rpm) {
+    rpm = constrain(rpm, RPM_MIN, RPM_MAX);
+    motorState.speed_rpm = rpm;
+
+    // step frequency [Hz] = RPM × µsteps/rev ÷ 60
+    // half-period [µs]    = 500 000 ÷ step_Hz  (we toggle at 2× step_Hz)
+    uint32_t stepHz      = (uint64_t)rpm * USTEPS_PER_REV / 60;
+    uint32_t halfPeriodUs = 500000UL / stepHz;
+    if (halfPeriodUs < 1) halfPeriodUs = 1;
+
+    timerAlarmWrite(g_stepTimer, halfPeriodUs, true);
+    if (motorState.running) timerAlarmEnable(g_stepTimer);
+}
+
+void motorStart() {
+    // Reset counters
+    g_revCount    = 0;
+    g_measuredRpm = 0.0f;
+    g_lastRevUs   = 0;
+    g_stepHigh    = false;
+
+    motorState.start_ms = millis();
+    motorState.running  = true;
+
+    // Set direction — hold for A4988 setup time before first step
+    digitalWrite(PIN_DIR, motorState.direction == Direction::CW ? HIGH : LOW);
+    delayMicroseconds(5);
+
+    // Enable driver (active LOW)
+    digitalWrite(PIN_EN, LOW);
+
+    // Arm step timer
+    motorSetSpeed(motorState.speed_rpm);
+}
+
+void motorStop() {
+    timerAlarmDisable(g_stepTimer);
+    digitalWrite(PIN_STEP, LOW);
+    g_stepHigh = false;
+    digitalWrite(PIN_EN, HIGH);   // de-energise coils
+    motorState.running = false;
+    Serial.println("[MOTOR] Stopped");
+}
+
+bool motorCheckDone() {
+    if (!motorState.running) return false;
+    switch (motorState.mode) {
+        case RunMode::BY_REVOLUTIONS:
+            return g_revCount >= motorState.target_revs;
+        case RunMode::BY_TIMER:
+            return motorElapsedSec() >= motorState.duration_sec;
+        default:
+            return false;
+    }
+}
+
+uint32_t motorElapsedSec() {
+    if (!motorState.running) return 0;
+    return (millis() - motorState.start_ms) / 1000;
+}
+
+void motorSetup() {
+    pinMode(PIN_STEP, OUTPUT);
+    pinMode(PIN_DIR,  OUTPUT);
+    pinMode(PIN_EN,   OUTPUT);
+    digitalWrite(PIN_EN, HIGH);   // disabled at power-on
+
+    // Lichtschranke: pullup, interrupt on FALLING edge
+    pinMode(PIN_LICHT, INPUT_PULLUP);
+    attachInterrupt(digitalPinToInterrupt(PIN_LICHT), lichtschrankeISR, FALLING);
+
+    // Hardware timer 0, prescaler 80 → 1 µs/tick
+    g_stepTimer = timerBegin(0, 80, true);
+    timerAttachInterrupt(g_stepTimer, &stepTimerISR, true);
+    // Alarm pre-configured but NOT enabled until motorStart()
+    timerAlarmWrite(g_stepTimer, 312, true);   // default 60 RPM, 1/8 step
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Embedded web UI
+// ══════════════════════════════════════════════════════════════════════════════
+static const char INDEX_HTML[] PROGMEM = R"HTMLEOF(
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Ball Mill Control</title>
-  <style>
-    :root {
-      --accent: #4f9cf9;
-      --bg:     #1a1a2e;
-      --card:   #16213e;
-      --text:   #e0e0e0;
-      --stop:   #e74c3c;
-      --go:     #2ecc71;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: 'Segoe UI', sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      min-height: 100vh;
-      padding: 2rem 1rem;
-    }
-    h1 { font-size: 1.6rem; margin-bottom: 1.8rem; letter-spacing: 2px; }
-    .card {
-      background: var(--card);
-      border-radius: 16px;
-      padding: 2rem;
-      width: 100%;
-      max-width: 420px;
-      box-shadow: 0 8px 32px rgba(0,0,0,.4);
-      margin-bottom: 1.2rem;
-    }
-    .label { font-size: .85rem; text-transform: uppercase; letter-spacing: 1px; opacity: .7; margin-bottom: .5rem; }
-    /* Speed */
-    .speed-value { font-size: 3rem; font-weight: 700; color: var(--accent); text-align: center; margin-bottom: .5rem; }
-    input[type=range] {
-      -webkit-appearance: none;
-      width: 100%; height: 8px;
-      background: #2d4a7a; border-radius: 4px; outline: none;
-    }
-    input[type=range]::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      width: 22px; height: 22px;
-      background: var(--accent); border-radius: 50%; cursor: pointer;
-    }
-    /* Direction toggle */
-    .dir-row { display: flex; gap: 1rem; margin-top: 1.2rem; }
-    .dir-btn {
-      flex: 1; padding: .75rem; border: 2px solid #2d4a7a;
-      background: transparent; color: var(--text);
-      border-radius: 10px; font-size: 1rem; cursor: pointer;
-      transition: all .2s;
-    }
-    .dir-btn.active { border-color: var(--accent); background: #1a3460; color: var(--accent); font-weight: 600; }
-    /* Start / Stop */
-    #toggleBtn {
-      width: 100%; padding: 1rem;
-      font-size: 1.2rem; font-weight: 700; letter-spacing: 1px;
-      border: none; border-radius: 12px; cursor: pointer;
-      transition: background .2s, transform .1s;
-    }
-    #toggleBtn.stopped { background: var(--go);  color: #fff; }
-    #toggleBtn.running { background: var(--stop); color: #fff; }
-    #toggleBtn:active { transform: scale(.97); }
-    /* Status bar */
-    .status {
-      font-size: .9rem; text-align: center; opacity: .6;
-      margin-top: 1rem;
-    }
-    .dot {
-      display: inline-block; width: 8px; height: 8px;
-      border-radius: 50%; margin-right: 6px;
-      background: #888;
-    }
-    .dot.on  { background: var(--go); box-shadow: 0 0 6px var(--go); }
-    .dot.off { background: #555; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ball Mill</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#07090f;--card:rgba(255,255,255,.04);--border:rgba(255,255,255,.09);
+  --accent:#00c8ff;--green:#00e87a;--red:#ff3d55;
+  --text:#c4d4ee;--dim:#405070;--dim2:#253040;
+}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);
+  min-height:100vh;padding:1.4rem 1rem 4rem;max-width:460px;margin:auto}
+
+/* ── header ──────────────────────────────────────── */
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:1.8rem}
+.logo{font-size:1.1rem;font-weight:700;letter-spacing:4px;text-transform:uppercase;
+  background:linear-gradient(90deg,var(--accent),var(--green));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.badge{display:flex;align-items:center;gap:.45rem;font-size:.78rem;color:var(--dim)}
+.dot{width:9px;height:9px;border-radius:50%;background:#333;flex-shrink:0}
+.dot.on {background:var(--green);box-shadow:0 0 8px var(--green);animation:blink 2s infinite}
+.dot.run{background:var(--accent);box-shadow:0 0 8px var(--accent);animation:blink .8s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ── card ────────────────────────────────────────── */
+.card{background:var(--card);border:1px solid var(--border);border-radius:18px;
+  padding:1.4rem;margin-bottom:.9rem;backdrop-filter:blur(8px)}
+.clabel{font-size:.68rem;letter-spacing:2px;color:var(--dim);text-transform:uppercase;margin-bottom:1rem}
+
+/* ── gauge ───────────────────────────────────────── */
+.gauge-wrap{display:flex;justify-content:center;margin-bottom:.5rem}
+#arc{transition:stroke-dashoffset .3s ease}
+
+/* ── slider + number input row ───────────────────── */
+.row{display:flex;align-items:center;gap:.75rem}
+input[type=range]{flex:1;-webkit-appearance:none;height:5px;
+  background:var(--dim2);border-radius:3px;outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;
+  background:var(--accent);border-radius:50%;cursor:pointer;
+  box-shadow:0 0 10px rgba(0,200,255,.45)}
+.nbox{width:68px;background:rgba(255,255,255,.06);border:1px solid var(--border);
+  border-radius:8px;color:var(--text);font-size:1rem;text-align:center;
+  padding:.38rem .2rem;outline:none}
+.nbox:focus{border-color:var(--accent)}
+.nbox.wide{width:100%}
+.unit{color:var(--dim);font-size:.85rem;flex-shrink:0}
+
+/* ── direction buttons ───────────────────────────── */
+.drow{display:flex;gap:.7rem}
+.dbtn{flex:1;padding:.72rem;background:rgba(255,255,255,.03);
+  border:1px solid var(--border);color:var(--dim);
+  border-radius:11px;font-size:.95rem;cursor:pointer;transition:all .18s}
+.dbtn.on{background:rgba(0,200,255,.12);border-color:var(--accent);color:var(--accent);font-weight:600}
+.dbtn:disabled{opacity:.35;cursor:not-allowed}
+
+/* ── mode tabs ───────────────────────────────────── */
+.tabs{display:flex;gap:.45rem;margin-bottom:1.1rem}
+.tab{flex:1;padding:.55rem .25rem;background:rgba(255,255,255,.03);
+  border:1px solid var(--border);color:var(--dim);
+  border-radius:9px;font-size:.73rem;cursor:pointer;transition:all .18s;line-height:1.3}
+.tab.on{background:rgba(0,200,255,.1);border-color:var(--accent);color:var(--accent)}
+.panel{display:none}.panel.vis{display:block}
+.hint{color:var(--dim);font-size:.88rem;line-height:1.5}
+.field{margin-bottom:.9rem}
+.field label{display:block;font-size:.78rem;color:var(--dim);margin-bottom:.38rem}
+
+/* ── progress bar ────────────────────────────────── */
+.prog-wrap{margin-top:.6rem}
+.prog-head{display:flex;justify-content:space-between;font-size:.78rem;color:var(--dim);margin-bottom:.38rem}
+.prog-track{height:7px;background:var(--dim2);border-radius:4px;overflow:hidden}
+.prog-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--green));
+  width:0%;border-radius:4px;transition:width .5s ease}
+
+/* ── main button ─────────────────────────────────── */
+#mainBtn{width:100%;padding:1.05rem;font-size:1.1rem;font-weight:700;
+  letter-spacing:3px;border:none;border-radius:14px;cursor:pointer;
+  transition:all .2s;margin-bottom:.9rem}
+#mainBtn.go{background:linear-gradient(135deg,#0062cc,#00c8ff);color:#fff;
+  box-shadow:0 4px 22px rgba(0,150,255,.35)}
+#mainBtn.stop{background:linear-gradient(135deg,#bb1a2e,#ff3d55);color:#fff;
+  box-shadow:0 4px 22px rgba(255,50,80,.35)}
+#mainBtn:active{transform:scale(.97)}
+
+/* ── live stats grid ─────────────────────────────── */
+.sgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:.6rem}
+.stat{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06);
+  border-radius:11px;padding:.85rem .5rem;text-align:center}
+.sv{font-size:1.45rem;font-weight:700;color:var(--accent)}
+.sl{font-size:.62rem;letter-spacing:1px;color:var(--dim);margin-top:.18rem;text-transform:uppercase}
+</style>
 </head>
 <body>
-  <h1>&#9881; Ball Mill Control</h1>
 
-  <div class="card">
-    <div class="label">Speed</div>
-    <div class="speed-value" id="speedDisplay">50%</div>
-    <input type="range" id="speedSlider" min="0" max="100" value="50">
+<header>
+  <div class="logo">&#9881; Ball Mill</div>
+  <div class="badge">
+    <div class="dot on" id="dot"></div>
+    <span id="badge">Online</span>
+  </div>
+</header>
+
+<!-- ── Speed ───────────────────────────────────────────────────── -->
+<div class="card">
+  <div class="clabel">Speed</div>
+  <div class="gauge-wrap">
+    <svg viewBox="0 0 220 132" width="100%" style="max-width:260px">
+      <defs>
+        <linearGradient id="gg" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#00c8ff"/>
+          <stop offset="100%" stop-color="#00e87a"/>
+        </linearGradient>
+      </defs>
+      <!-- bg arc: centre (110,112) r=85, from 210° to 330° = 240° sweep -->
+      <path d="M22,112 A88,88 0 1,1 198,112"
+            fill="none" stroke="#141e30" stroke-width="14" stroke-linecap="round"/>
+      <path id="arc" d="M22,112 A88,88 0 1,1 198,112"
+            fill="none" stroke="url(#gg)" stroke-width="14" stroke-linecap="round"
+            stroke-dasharray="277" stroke-dashoffset="277"/>
+      <text id="rpmVal" x="110" y="96" text-anchor="middle"
+            fill="#ddeeff" font-size="40" font-weight="700"
+            font-family="'Segoe UI',sans-serif">60</text>
+      <text x="110" y="116" text-anchor="middle"
+            fill="#405070" font-size="12"
+            font-family="'Segoe UI',sans-serif">RPM TARGET</text>
+    </svg>
+  </div>
+  <div class="row">
+    <input type="range" id="sld" min="5" max="300" value="60">
+    <input class="nbox" type="number" id="rpmBox" min="5" max="300" value="60">
+    <span class="unit">rpm</span>
+  </div>
+</div>
+
+<!-- ── Direction ───────────────────────────────────────────────── -->
+<div class="card">
+  <div class="clabel">Direction</div>
+  <div class="drow">
+    <button class="dbtn on" id="cwBtn"  onclick="setDir('CW')">&#8635;&nbsp; CW</button>
+    <button class="dbtn"    id="ccwBtn" onclick="setDir('CCW')">&#8634;&nbsp; CCW</button>
+  </div>
+</div>
+
+<!-- ── Run mode ─────────────────────────────────────────────────── -->
+<div class="card">
+  <div class="clabel">Run Mode</div>
+  <div class="tabs">
+    <button class="tab on" id="t0" onclick="setMode('CONTINUOUS')">&#8734;<br>Continuous</button>
+    <button class="tab"    id="t1" onclick="setMode('BY_REVOLUTIONS')">&#8635;<br>Revolutions</button>
+    <button class="tab"    id="t2" onclick="setMode('BY_TIMER')">&#9201;<br>Timer</button>
   </div>
 
-  <div class="card">
-    <div class="label">Rotation Direction</div>
-    <div class="dir-row">
-      <button class="dir-btn active" id="cwBtn"  onclick="setDir('CW')">&#8635; CW</button>
-      <button class="dir-btn"       id="ccwBtn" onclick="setDir('CCW')">&#8634; CCW</button>
+  <div class="panel vis" id="pCONTINUOUS">
+    <p class="hint">Runs until manually stopped.</p>
+  </div>
+
+  <div class="panel" id="pBY_REVOLUTIONS">
+    <div class="field">
+      <label>Target revolutions (detected by Lichtschranke)</label>
+      <input class="nbox wide" type="number" id="tRevs" min="1" value="100" oninput="syncParams()">
+    </div>
+    <div class="prog-wrap">
+      <div class="prog-head"><span id="rLabel">0 / 100 rev</span><span id="rPct">0%</span></div>
+      <div class="prog-track"><div class="prog-fill" id="rFill"></div></div>
     </div>
   </div>
 
-  <div class="card">
-    <button id="toggleBtn" class="stopped" onclick="toggleRun()">START</button>
-    <div class="status"><span class="dot off" id="statusDot"></span><span id="statusText">Stopped</span></div>
+  <div class="panel" id="pBY_TIMER">
+    <div class="field">
+      <label>Duration (seconds)</label>
+      <input class="nbox wide" type="number" id="tSecs" min="1" value="60" oninput="syncParams()">
+    </div>
+    <div class="prog-wrap">
+      <div class="prog-head"><span id="tLabel">0:00 / 1:00</span><span id="tPct">0%</span></div>
+      <div class="prog-track"><div class="prog-fill" id="tFill"></div></div>
+    </div>
   </div>
+</div>
 
-  <script>
-    let state = { running: false, speed_pct: 50, direction: 'CW' };
+<!-- ── Control button ───────────────────────────────────────────── -->
+<button id="mainBtn" class="go" onclick="toggleRun()">START</button>
 
-    const speedSlider  = document.getElementById('speedSlider');
-    const speedDisplay = document.getElementById('speedDisplay');
-    const toggleBtn    = document.getElementById('toggleBtn');
-    const statusDot    = document.getElementById('statusDot');
-    const statusText   = document.getElementById('statusText');
+<!-- ── Live data ────────────────────────────────────────────────── -->
+<div class="card">
+  <div class="clabel">Live Data</div>
+  <div class="sgrid">
+    <div class="stat"><div class="sv" id="lRpm">&#8212;</div><div class="sl">Meas. RPM</div></div>
+    <div class="stat"><div class="sv" id="lRev">0</div><div class="sl">Revolutions</div></div>
+    <div class="stat"><div class="sv" id="lTim">0:00</div><div class="sl">Elapsed</div></div>
+  </div>
+</div>
 
-    // Speed slider — debounced POST
-    let speedTimer = null;
-    speedSlider.addEventListener('input', () => {
-      state.speed_pct = parseInt(speedSlider.value);
-      speedDisplay.textContent = state.speed_pct + '%';
-      clearTimeout(speedTimer);
-      speedTimer = setTimeout(pushState, 150);
-    });
+<script>
+// ── State ─────────────────────────────────────────────────────────
+const S = {running:false,speed_rpm:60,direction:'CW',
+           mode:'CONTINUOUS',target_revs:100,duration_sec:60};
 
-    function setDir(dir) {
-      state.direction = dir;
-      document.getElementById('cwBtn').classList.toggle('active',  dir === 'CW');
-      document.getElementById('ccwBtn').classList.toggle('active', dir === 'CCW');
-      pushState();
+// ── Gauge arc (path length ≈ 277 for the semicircle used) ─────────
+const ARC = 277;
+const arcEl   = document.getElementById('arc');
+const rpmVal  = document.getElementById('rpmVal');
+
+function setGauge(rpm) {
+  const f = Math.max(0, Math.min(1, (rpm - 5) / 295));
+  arcEl.setAttribute('stroke-dashoffset', (ARC*(1-f)).toFixed(1));
+  rpmVal.textContent = rpm;
+}
+
+// ── Speed controls ────────────────────────────────────────────────
+const sld    = document.getElementById('sld');
+const rpmBox = document.getElementById('rpmBox');
+let dTimer;
+
+sld.oninput = () => {
+  S.speed_rpm = +sld.value;
+  rpmBox.value = S.speed_rpm;
+  setGauge(S.speed_rpm);
+  clearTimeout(dTimer); dTimer = setTimeout(push, 180);
+};
+rpmBox.onchange = () => {
+  let v = Math.min(300, Math.max(5, +rpmBox.value || 5));
+  S.speed_rpm = v; rpmBox.value = v; sld.value = v;
+  setGauge(v); push();
+};
+
+// ── Direction ─────────────────────────────────────────────────────
+function setDir(d) {
+  if (S.running) return;   // direction locked while running
+  S.direction = d;
+  document.getElementById('cwBtn').classList.toggle('on', d==='CW');
+  document.getElementById('ccwBtn').classList.toggle('on', d==='CCW');
+  push();
+}
+
+// ── Mode tabs ─────────────────────────────────────────────────────
+function setMode(m) {
+  S.mode = m;
+  ['CONTINUOUS','BY_REVOLUTIONS','BY_TIMER'].forEach((x,i)=>{
+    document.getElementById('t'+i).classList.toggle('on', x===m);
+    const p = document.getElementById('p'+x);
+    p.classList.toggle('vis', x===m);
+  });
+  push();
+}
+
+// ── Mode parameters ───────────────────────────────────────────────
+function syncParams() {
+  S.target_revs  = +document.getElementById('tRevs').value  || 100;
+  S.duration_sec = +document.getElementById('tSecs').value  || 60;
+  clearTimeout(dTimer); dTimer = setTimeout(push, 300);
+}
+
+// ── Start / Stop ──────────────────────────────────────────────────
+function toggleRun() {
+  S.running = !S.running;
+  applyRunUI();
+  push();
+}
+function applyRunUI() {
+  const btn = document.getElementById('mainBtn');
+  btn.textContent = S.running ? 'STOP' : 'START';
+  btn.className   = S.running ? 'stop' : 'go';
+  document.getElementById('dot').className   = 'dot '+(S.running?'run':'on');
+  document.getElementById('badge').textContent = S.running ? 'Running' : 'Online';
+  // Lock direction while running
+  document.getElementById('cwBtn').disabled  = S.running;
+  document.getElementById('ccwBtn').disabled = S.running;
+}
+
+// ── Helpers ───────────────────────────────────────────────────────
+function fmt(s) { return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+
+function push() {
+  fetch('/api/control',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(S)}).catch(()=>{});
+}
+
+// ── Poll server every second ──────────────────────────────────────
+function poll() {
+  fetch('/api/status').then(r=>r.json()).then(d=>{
+    // server may auto-stop (timer / rev target reached)
+    if (S.running !== d.running) { S.running = d.running; applyRunUI(); }
+
+    // live stats
+    document.getElementById('lRpm').textContent = d.measured_rpm>0.5
+      ? d.measured_rpm.toFixed(1) : '&#8212;';
+    document.getElementById('lRev').textContent = d.rev_count;
+    document.getElementById('lTim').textContent = fmt(d.elapsed_sec);
+
+    // progress — BY_REVOLUTIONS
+    if (S.mode==='BY_REVOLUTIONS' && S.target_revs>0) {
+      const pct = Math.min(100, Math.round(d.rev_count/S.target_revs*100));
+      document.getElementById('rFill').style.width = pct+'%';
+      document.getElementById('rLabel').textContent = d.rev_count+' / '+S.target_revs+' rev';
+      document.getElementById('rPct').textContent   = pct+'%';
     }
-
-    function toggleRun() {
-      state.running = !state.running;
-      updateUI();
-      pushState();
+    // progress — BY_TIMER
+    if (S.mode==='BY_TIMER' && S.duration_sec>0) {
+      const pct = Math.min(100, Math.round(d.elapsed_sec/S.duration_sec*100));
+      document.getElementById('tFill').style.width = pct+'%';
+      document.getElementById('tLabel').textContent = fmt(d.elapsed_sec)+' / '+fmt(S.duration_sec);
+      document.getElementById('tPct').textContent   = pct+'%';
     }
+  }).catch(()=>{});
+}
+setInterval(poll, 1000);
 
-    function updateUI() {
-      toggleBtn.textContent = state.running ? 'STOP' : 'START';
-      toggleBtn.className   = state.running ? 'running' : 'stopped';
-      statusDot.className   = 'dot ' + (state.running ? 'on' : 'off');
-      statusText.textContent = state.running
-        ? 'Running — ' + state.speed_pct + '% — ' + state.direction
-        : 'Stopped';
-    }
-
-    function pushState() {
-      fetch('/api/control', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(state)
-      }).catch(console.error);
-    }
-
-    // Poll status every 2 s (keeps UI in sync if the page is opened elsewhere)
-    function pollStatus() {
-      fetch('/api/status')
-        .then(r => r.json())
-        .then(data => {
-          state = data;
-          speedSlider.value     = data.speed_pct;
-          speedDisplay.textContent = data.speed_pct + '%';
-          document.getElementById('cwBtn').classList.toggle('active',  data.direction === 'CW');
-          document.getElementById('ccwBtn').classList.toggle('active', data.direction === 'CCW');
-          updateUI();
-        })
-        .catch(console.error);
-    }
-    setInterval(pollStatus, 2000);
-    pollStatus();
-  </script>
+// ── Init ──────────────────────────────────────────────────────────
+setGauge(60);
+setMode('CONTINUOUS');
+poll();
+</script>
 </body>
 </html>
-)rawhtml";
+)HTMLEOF";
 
-// ── WiFi connection ───────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+//  WiFi
+// ══════════════════════════════════════════════════════════════════════════════
 static void wifiConnect() {
     Serial.printf("\nConnecting to %s", WIFI_SSID);
     WiFi.mode(WIFI_STA);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
-    uint8_t attempts = 0;
-    while (WiFi.status() != WL_CONNECTED && attempts < 30) {
-        delay(500);
-        Serial.print('.');
-        attempts++;
+    uint8_t tries = 0;
+    while (WiFi.status() != WL_CONNECTED && tries < 30) {
+        delay(500); Serial.print('.'); tries++;
     }
-
     if (WiFi.status() == WL_CONNECTED) {
-        Serial.printf("\nConnected! IP: %s\n", WiFi.localIP().toString().c_str());
+        Serial.printf("\nConnected — http://%s\n", WiFi.localIP().toString().c_str());
     } else {
         Serial.println("\nWiFi failed — rebooting in 5 s");
-        delay(5000);
-        ESP.restart();
+        delay(5000); ESP.restart();
     }
 }
 
-// ── Route handlers ────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+//  API handlers
+// ══════════════════════════════════════════════════════════════════════════════
 static void handleRoot(AsyncWebServerRequest *req) {
-    req->send_P(200, "text/html", INDEX_HTML);
+    req->send(200, "text/html", INDEX_HTML);
 }
 
 static void handleStatus(AsyncWebServerRequest *req) {
-    StaticJsonDocument<128> doc;
-    doc["running"]   = motorState.running;
-    doc["speed_pct"] = motorState.speed_pct;
-    doc["direction"] = (motorState.direction == Direction::CW) ? "CW" : "CCW";
+    StaticJsonDocument<192> doc;
+    doc["running"]      = motorState.running;
+    doc["speed_rpm"]    = motorState.speed_rpm;
+    doc["direction"]    = (motorState.direction == Direction::CW) ? "CW" : "CCW";
+    doc["mode"]         = (int)motorState.mode;
+    doc["target_revs"]  = motorState.target_revs;
+    doc["duration_sec"] = motorState.duration_sec;
+    doc["rev_count"]    = (uint32_t)g_revCount;
+    doc["elapsed_sec"]  = motorElapsedSec();
+    doc["measured_rpm"] = round(g_measuredRpm * 10.0f) / 10.0f;
 
-    String body;
-    serializeJson(doc, body);
+    String body; serializeJson(doc, body);
     req->send(200, "application/json", body);
 }
 
-static void handleControl(AsyncWebServerRequest *req, uint8_t *data, size_t len, size_t, size_t) {
-    StaticJsonDocument<128> doc;
+static void handleControl(AsyncWebServerRequest *req,
+                           uint8_t *data, size_t len, size_t, size_t) {
+    StaticJsonDocument<256> doc;
     if (deserializeJson(doc, data, len)) {
-        req->send(400, "application/json", "{\"error\":\"bad json\"}");
-        return;
+        req->send(400, "application/json", "{\"error\":\"bad json\"}"); return;
     }
 
-    motorState.running   = doc["running"]   | motorState.running;
-    motorState.speed_pct = constrain((int)(doc["speed_pct"] | (int)motorState.speed_pct), 0, 100);
+    bool  wantRunning = doc["running"]   | motorState.running;
+    auto  newRpm      = (uint32_t)(doc["speed_rpm"] | (int)motorState.speed_rpm);
+    const char* dir   = doc["direction"] | "";
+    auto  newMode     = (RunMode)(doc["mode"] | (int)motorState.mode);
 
-    const char* dir = doc["direction"] | "";
-    if (strcmp(dir, "CCW") == 0) motorState.direction = Direction::CCW;
-    else if (strcmp(dir, "CW") == 0) motorState.direction = Direction::CW;
+    // Update non-locked parameters
+    motorState.target_revs  = doc["target_revs"]  | motorState.target_revs;
+    motorState.duration_sec = doc["duration_sec"] | motorState.duration_sec;
+    motorState.mode         = newMode;
 
-    motorApply();
+    // Direction only changeable while stopped
+    if (!motorState.running) {
+        if      (strcmp(dir,"CW")  == 0) motorState.direction = Direction::CW;
+        else if (strcmp(dir,"CCW") == 0) motorState.direction = Direction::CCW;
+    }
 
-    StaticJsonDocument<64> resp;
-    resp["ok"] = true;
-    String body;
-    serializeJson(resp, body);
-    req->send(200, "application/json", body);
+    // Speed: apply immediately if running
+    if (newRpm != motorState.speed_rpm) {
+        motorSetSpeed(newRpm);
+    }
+
+    // Start / stop transitions
+    if (wantRunning && !motorState.running) motorStart();
+    else if (!wantRunning && motorState.running) motorStop();
+
+    req->send(200, "application/json", "{\"ok\":true}");
 }
 
-// ── Setup & loop ──────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════════════
+//  Setup & loop
+// ══════════════════════════════════════════════════════════════════════════════
 void setup() {
     Serial.begin(115200);
     motorSetup();
     wifiConnect();
 
-    server.on("/",           HTTP_GET,  handleRoot);
-    server.on("/api/status", HTTP_GET,  handleStatus);
-    server.on("/api/control", HTTP_POST, [](AsyncWebServerRequest *req){},
-              nullptr, handleControl);
-
-    // 404 catch-all
-    server.onNotFound([](AsyncWebServerRequest *req) {
+    server.on("/",            HTTP_GET,  handleRoot);
+    server.on("/api/status",  HTTP_GET,  handleStatus);
+    server.on("/api/control", HTTP_POST,
+        [](AsyncWebServerRequest *req){},
+        nullptr, handleControl);
+    server.onNotFound([](AsyncWebServerRequest *req){
         req->send(404, "text/plain", "Not found");
     });
-
     server.begin();
-    Serial.println("Web server started.");
+    Serial.println("Server ready.");
 }
 
 void loop() {
-    // Motor watchdog: if WiFi drops for > 10 s, stop the mill for safety
+    // ── Safety: stop motor if WiFi lost for > 10 s ──────────────────────────
     static uint32_t lastWifiOk = 0;
     if (WiFi.status() == WL_CONNECTED) {
         lastWifiOk = millis();
     } else if (millis() - lastWifiOk > 10000 && motorState.running) {
         Serial.println("[SAFETY] WiFi lost — stopping motor");
-        motorState.running = false;
-        motorApply();
+        motorStop();
     }
 
-    delay(500);
+    // ── Run-mode completion check (done in main loop, not ISR) ──────────────
+    if (motorCheckDone()) {
+        Serial.printf("[DONE] Mode %d finished — rev=%lu elapsed=%lu\n",
+                      (int)motorState.mode, (unsigned long)g_revCount, motorElapsedSec());
+        motorStop();
+    }
+
+    // ── Decay measured RPM if no pulse for 3 s (motor actually stopped) ─────
+    if (!motorState.running || micros() - g_lastRevUs > 3000000UL) {
+        g_measuredRpm = 0.0f;
+    }
+
+    delay(200);
 }

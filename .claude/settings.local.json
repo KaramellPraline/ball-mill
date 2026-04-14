@@ -1,7 +1,21 @@
 {
   "permissions": {
     "allow": [
-      "Bash(git check-ignore:*)"
+      "Bash(git check-ignore:*)",
+      "Bash(pio run:*)",
+      "Bash(\"/c/Users/fbett/.platformio/penv/Scripts/pio.exe\" run:*)",
+      "Bash(\"/c/Users/fbett/.platformio/penv/Scripts/pio.exe\" device:*)",
+      "Bash(taskkill /F /IM python.exe)",
+      "Bash(arp -a)",
+      "Bash(tasklist)",
+      "Bash(taskkill /PID 36244 /F)",
+      "Bash(taskkill /PID 32196 /F)",
+      "Bash(taskkill //PID 36244 //F)",
+      "Bash(taskkill //PID 32196 //F)",
+      "Bash(powershell -Command ':*)"
+    ],
+    "additionalDirectories": [
+      "C:\\Users\\fbett\\OneDrive\\Dokumenty\\GitHub"
     ]
   }
 }

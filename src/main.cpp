@@ -189,13 +189,15 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 .hms-col{display:flex;flex-direction:column;align-items:center;flex:1}
 .hms-lbl{font-size:.72rem;color:var(--dim);margin-top:.25rem;letter-spacing:1px}
 
-/* ── direction buttons ───────────────────────────── */
-.drow{display:flex;gap:.7rem}
-.dbtn{flex:1;padding:.72rem;background:rgba(255,255,255,.03);
-  border:1px solid var(--border);color:var(--dim);
-  border-radius:11px;font-size:.95rem;cursor:pointer;transition:all .18s}
-.dbtn.on{background:rgba(200,0,25,.14);border-color:var(--accent);color:var(--accent);font-weight:600}
-.dbtn:disabled{opacity:.35;cursor:not-allowed}
+/* ── direction toggle ────────────────────────────── */
+.dir-card{display:flex;align-items:center;justify-content:space-between;padding:.75rem 1.4rem}
+.dir-card .clabel{margin:0}
+.dir-btn{display:inline-flex;align-items:center;gap:.35rem;padding:.45rem .9rem;
+  background:rgba(200,0,25,.1);border:1px solid var(--accent);
+  border-radius:9px;color:var(--accent);font-size:1.1rem;font-weight:700;
+  cursor:pointer;transition:all .18s;letter-spacing:1px}
+.dir-btn:disabled{opacity:.35;cursor:not-allowed}
+.dir-btn:hover:not(:disabled){background:rgba(200,0,25,.22)}
 
 /* ── mode tabs ───────────────────────────────────── */
 .tabs{display:flex;gap:.45rem;margin-bottom:1.1rem}
@@ -208,12 +210,18 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 .field{margin-bottom:.9rem}
 .field label{display:block;font-size:.78rem;color:var(--dim);margin-bottom:.38rem}
 
-/* ── progress bar ────────────────────────────────── */
+/* ── progress (5 segments = 5 LEDs) ─────────────── */
 .prog-wrap{margin-top:.6rem}
-.prog-head{display:flex;justify-content:space-between;font-size:.78rem;color:var(--dim);margin-bottom:.38rem}
-.prog-track{height:7px;background:var(--dim2);border-radius:4px;overflow:hidden}
-.prog-fill{height:100%;background:linear-gradient(90deg,#cc0018,#ff5500);
-  width:0%;border-radius:4px;transition:width .5s ease}
+.prog-head{display:flex;justify-content:space-between;font-size:.78rem;color:var(--dim);margin-bottom:.4rem}
+.seg-bar{display:flex;gap:4px}
+.seg{flex:1;height:9px;background:var(--dim2);border-radius:3px;transition:opacity .35s}
+
+/* ── toast notification ──────────────────────────── */
+.toast{position:fixed;bottom:2rem;left:50%;transform:translateX(-50%) translateY(150%);
+  background:rgba(10,14,24,.93);border:1px solid var(--border);border-radius:12px;
+  padding:.65rem 1.5rem;color:var(--text);font-size:.88rem;letter-spacing:1px;
+  transition:transform .35s ease;pointer-events:none;white-space:nowrap;z-index:99}
+.toast.show{transform:translateX(-50%) translateY(0)}
 
 /* ── main button ─────────────────────────────────── */
 #mainBtn{width:100%;padding:1.05rem;font-size:1.1rem;font-weight:700;
@@ -276,12 +284,11 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 </div>
 
 <!-- ── Direction ───────────────────────────────────────────────── -->
-<div class="card">
+<div class="card dir-card">
   <div class="clabel">Direction</div>
-  <div class="drow">
-    <button class="dbtn on" id="cwBtn"  onclick="setDir('CW')">&#8635;&nbsp; CW</button>
-    <button class="dbtn"    id="ccwBtn" onclick="setDir('CCW')">&#8634;&nbsp; CCW</button>
-  </div>
+  <button class="dir-btn" id="dirBtn" onclick="toggleDir()">
+    <span id="dirIcon">&#8635;</span>&nbsp;<span id="dirTxt">CW</span>
+  </button>
 </div>
 
 <!-- ── Run mode ─────────────────────────────────────────────────── -->
@@ -304,7 +311,11 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
     </div>
     <div class="prog-wrap">
       <div class="prog-head"><span id="rLabel">0 / 100 rev</span><span id="rPct">0%</span></div>
-      <div class="prog-track"><div class="prog-fill" id="rFill"></div></div>
+      <div class="seg-bar">
+        <div class="seg" id="rS0"></div><div class="seg" id="rS1"></div>
+        <div class="seg" id="rS2"></div><div class="seg" id="rS3"></div>
+        <div class="seg" id="rS4"></div>
+      </div>
     </div>
   </div>
 
@@ -328,7 +339,11 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
     </div>
     <div class="prog-wrap">
       <div class="prog-head"><span id="tLabel">0:00 / 1:00:00</span><span id="tPct">0%</span></div>
-      <div class="prog-track"><div class="prog-fill" id="tFill"></div></div>
+      <div class="seg-bar">
+        <div class="seg" id="tS0"></div><div class="seg" id="tS1"></div>
+        <div class="seg" id="tS2"></div><div class="seg" id="tS3"></div>
+        <div class="seg" id="tS4"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -345,6 +360,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
     <div class="stat"><div class="sv" id="lTim">0:00</div><div class="sl">Elapsed</div></div>
   </div>
 </div>
+
+<div id="toast" class="toast"></div>
 
 <script>
 // ── State ─────────────────────────────────────────────────────────
@@ -380,11 +397,11 @@ rpmBox.onchange = () => {
 };
 
 // ── Direction ─────────────────────────────────────────────────────
-function setDir(d) {
-  if (S.running) return;   // direction locked while running
-  S.direction = d;
-  document.getElementById('cwBtn').classList.toggle('on', d==='CW');
-  document.getElementById('ccwBtn').classList.toggle('on', d==='CCW');
+function toggleDir() {
+  if (S.running) return;
+  S.direction = S.direction === 'CW' ? 'CCW' : 'CW';
+  document.getElementById('dirIcon').textContent = S.direction === 'CW' ? '\u21BB' : '\u21BA';
+  document.getElementById('dirTxt').textContent  = S.direction;
   push();
 }
 
@@ -412,6 +429,7 @@ function syncParams() {
 // ── Start / Stop ──────────────────────────────────────────────────
 function toggleRun() {
   S.running = !S.running;
+  if (!S.running) showToast('Motor stopped');
   applyRunUI();
   push();
 }
@@ -422,14 +440,34 @@ function applyRunUI() {
   document.getElementById('dot').className   = 'dot '+(S.running?'run':'on');
   document.getElementById('badge').textContent = S.running ? 'Running' : 'Online';
   // Lock direction while running
-  document.getElementById('cwBtn').disabled  = S.running;
-  document.getElementById('ccwBtn').disabled = S.running;
+  document.getElementById('dirBtn').disabled = S.running;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────
 function fmt(s) {
   const h=Math.floor(s/3600),m=Math.floor(s%3600/60),sc=s%60;
   return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(sc).padStart(2,'0');
+}
+
+// Segment bar — mirrors the 5-LED physical bar (partial fill via opacity)
+function updateSegs(pfx, frac) {
+  const f = Math.min(1, Math.max(0, frac)) * 5;
+  for (let i = 0; i < 5; i++) {
+    const el = document.getElementById(pfx+'S'+i);
+    if (i+1 <= f)   { el.style.background='linear-gradient(90deg,#cc0018,#ff5500)'; el.style.opacity='1'; }
+    else if (i < f) { el.style.background='linear-gradient(90deg,#cc0018,#ff5500)'; el.style.opacity=(f-i).toFixed(2); }
+    else            { el.style.background='var(--dim2)'; el.style.opacity='1'; }
+  }
+}
+
+// Toast notification
+let _toastTmr;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(_toastTmr);
+  _toastTmr = setTimeout(()=>el.classList.remove('show'), 3000);
 }
 
 function push() {
@@ -442,6 +480,12 @@ function push() {
 function poll() {
   fetch('/api/status').then(r=>r.json()).then(d=>{
     // server may auto-stop (timer / rev target reached)
+    if (S.running && !d.running) {
+      let msg = 'Motor stopped';
+      if (S.mode==='BY_REVOLUTIONS' && d.rev_count >= S.target_revs) msg = 'Target reached \u2713';
+      else if (S.mode==='BY_TIMER' && d.elapsed_sec >= S.duration_sec - 1) msg = 'Timer complete \u2713';
+      showToast(msg);
+    }
     if (S.running !== d.running) { S.running = d.running; applyRunUI(); }
 
     // live stats
@@ -452,17 +496,17 @@ function poll() {
 
     // progress — BY_REVOLUTIONS
     if (S.mode==='BY_REVOLUTIONS' && S.target_revs>0) {
-      const pct = Math.min(100, Math.round(d.rev_count/S.target_revs*100));
-      document.getElementById('rFill').style.width = pct+'%';
+      const frac = d.rev_count/S.target_revs;
+      updateSegs('r', frac);
       document.getElementById('rLabel').textContent = d.rev_count+' / '+S.target_revs+' rev';
-      document.getElementById('rPct').textContent   = pct+'%';
+      document.getElementById('rPct').textContent   = Math.min(100,Math.round(frac*100))+'%';
     }
     // progress — BY_TIMER
     if (S.mode==='BY_TIMER' && S.duration_sec>0) {
-      const pct = Math.min(100, Math.round(d.elapsed_sec/S.duration_sec*100));
-      document.getElementById('tFill').style.width = pct+'%';
+      const frac = d.elapsed_sec/S.duration_sec;
+      updateSegs('t', frac);
       document.getElementById('tLabel').textContent = fmt(d.elapsed_sec)+' / '+fmt(S.duration_sec);
-      document.getElementById('tPct').textContent   = pct+'%';
+      document.getElementById('tPct').textContent   = Math.min(100,Math.round(frac*100))+'%';
     }
   }).catch(()=>{});
 }
@@ -489,7 +533,8 @@ static void wifiConnect() {
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     uint8_t tries = 0;
     while (WiFi.status() != WL_CONNECTED && tries < 30) {
-        digitalWrite(PIN_ONBOARD_LED, tries & 1);   // blink every 500 ms
+        ledsWifiConnecting(tries);                  // amber blink on LED 0
+        digitalWrite(PIN_ONBOARD_LED, tries & 1);   // onboard LED blink
         delay(500); Serial.print('.'); tries++;
     }
     if (WiFi.status() == WL_CONNECTED) {

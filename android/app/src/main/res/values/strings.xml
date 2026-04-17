@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Ball Mill</string>
+    <string name="notification_channel_name">Ball Mill Status</string>
+    <string name="notification_channel_desc">Notifications for mill completion and errors</string>
+</resources>

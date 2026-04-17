@@ -1,0 +1,104 @@
+package com.ballmill.app.ui.main
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.ballmill.app.model.MillStatus
+import com.ballmill.app.ui.theme.StatusAligning
+import com.ballmill.app.ui.theme.StatusPaused
+import com.ballmill.app.ui.theme.StatusRunning
+import com.ballmill.app.ui.theme.StatusStopped
+import com.ballmill.app.viewmodel.ConnectionUiState
+
+@Composable
+fun HeaderBar(
+    connectionState: ConnectionUiState,
+    telemetryStatus: MillStatus,
+    onBleClick: () -> Unit,
+    onWifiClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text  = "Ball Mill",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold
+        )
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBleClick) {
+                Icon(
+                    imageVector = Icons.Default.Bluetooth,
+                    contentDescription = "BLE",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            IconButton(onClick = onWifiClick) {
+                Icon(
+                    imageVector = Icons.Default.Wifi,
+                    contentDescription = "WiFi",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Spacer(Modifier.width(4.dp))
+            StatusPill(telemetryStatus)
+        }
+    }
+}
+
+@Composable
+private fun StatusPill(status: MillStatus) {
+    val (label, color) = when (status) {
+        MillStatus.RUNNING  -> "Running"  to StatusRunning
+        MillStatus.PAUSED   -> "Paused"   to StatusPaused
+        MillStatus.ALIGNING -> "Aligning" to StatusAligning
+        MillStatus.STOPPED  -> "Stopped"  to StatusStopped
+    }
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = color.copy(alpha = 0.2f),
+        modifier = Modifier.padding(end = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = color,
+                modifier = Modifier.size(8.dp)
+            ) {}
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text  = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = color
+            )
+        }
+    }
+}

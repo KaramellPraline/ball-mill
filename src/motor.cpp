@@ -1,0 +1,52 @@
+#include "motor.h"
+#include "config.h"
+
+static int  s_currentDuty  = 0;
+static int  s_targetDuty   = 0;
+static bool s_forward       = true;
+static unsigned long s_lastRampMs = 0;
+
+static int rpmToDuty(int rpm) {
+    rpm = constrain(rpm, MOTOR_MIN_RPM, MOTOR_MAX_RPM);
+    return map(rpm, MOTOR_MIN_RPM, MOTOR_MAX_RPM, MOTOR_MIN_DUTY, MOTOR_MAX_DUTY);
+}
+
+void motor_init() {
+    pinMode(MOTOR_DIR_PIN, OUTPUT);
+    digitalWrite(MOTOR_DIR_PIN, HIGH);
+
+    ledcSetup(0, PWM_FREQ_HZ, PWM_RESOLUTION);
+    ledcAttachPin(MOTOR_PWM_PIN, 0);
+    ledcWrite(0, 0);
+}
+
+void motor_update() {
+    if (s_currentDuty == s_targetDuty) return;
+    unsigned long now = millis();
+    if (now - s_lastRampMs < RAMP_STEP_MS) return;
+    s_lastRampMs = now;
+
+    if (s_currentDuty < s_targetDuty)
+        s_currentDuty = min(s_currentDuty + RAMP_STEP_SIZE, s_targetDuty);
+    else
+        s_currentDuty = max(s_currentDuty - RAMP_STEP_SIZE, s_targetDuty);
+
+    ledcWrite(0, s_currentDuty);
+}
+
+void motor_setRpm(int rpm) {
+    s_targetDuty = (rpm <= 0) ? 0 : rpmToDuty(rpm);
+}
+
+void motor_stop() {
+    s_targetDuty  = 0;
+    s_currentDuty = 0;
+    ledcWrite(0, 0);
+}
+
+void motor_setDirection(bool forward) {
+    s_forward = forward;
+    digitalWrite(MOTOR_DIR_PIN, forward ? HIGH : LOW);
+}
+
+int motor_getCurrentDuty() { return s_currentDuty; }

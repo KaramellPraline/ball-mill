@@ -1,0 +1,4 @@
+<resources>
+    <!-- Base theme; Compose handles the rest via BallMillTheme -->
+    <style name="Theme.BallMill" parent="android:Theme.DeviceDefault.NoActionBar" />
+</resources>

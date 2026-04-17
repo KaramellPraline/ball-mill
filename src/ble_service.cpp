@@ -2,6 +2,7 @@
 #include "config.h"
 #include "state_machine.h"
 #include "wifi_manager.h"
+#include "led_control.h"
 #include <NimBLEDevice.h>
 #include <ArduinoJson.h>
 
@@ -45,6 +46,16 @@ class CmdCallbacks : public NimBLECharacteristicCallbacks {
             String drum = doc["drum"]  | "A";
             cfg.drum   = drum[0];
             stateMachine_setConfig(cfg);
+        }
+        else if (strcmp(cmd, "get_ip") == 0) {
+            bool connected = wifiManager_isConnected();
+            String ip = connected ? wifiManager_getIp() : "";
+            bleService_sendWifiStatus(connected, ip);
+        }
+        else if (strcmp(cmd, "led") == 0 || strcmp(doc["type"] | "", "led") == 0) {
+            String state = doc["state"] | "off";
+            uint8_t brightness = doc["brightness"] | 255;
+            ledControl_set(state == "on", brightness);
         }
         Serial.printf("[BLE] CMD: %s\n", cmd);
     }

@@ -2,13 +2,18 @@
 #include "config.h"
 #include "motor.h"
 #include "hall_sensor.h"
+#include "pid_controller.h"
 
-static MillState s_state       = MillState::IDLE;
+static MillState  s_state         = MillState::IDLE;
 static MillConfig s_config;
-static bool  s_aligned          = false;
-static int   s_elapsedAtPause   = 0;
-static unsigned long s_runStart = 0;
+static bool       s_aligned       = false;
+static int        s_elapsedAtPause = 0;
+static unsigned long s_runStart   = 0;
 static unsigned long s_alignStart = 0;
+
+static PidController s_pid;
+static unsigned long s_lastPidMs = 0;
+static bool          s_pidActive = false;
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
@@ -51,12 +56,30 @@ void stateMachine_tick() {
         case MillState::IDLE:
             break;
 
-        case MillState::RUNNING:
+        case MillState::RUNNING: {
             if (targetReached()) {
                 Serial.println("[SM] Target reached");
                 enterAligning();
+                break;
+            }
+            // PID speed control — engage once hall sensor has feedback
+            unsigned long now = millis();
+            if (now - s_lastPidMs >= (unsigned long)PID_SAMPLE_MS) {
+                float hallRpm = hallSensor_getRpm();
+                float dt = (now - s_lastPidMs) / 1000.0f;
+                s_lastPidMs = now;
+
+                if (!s_pidActive && hallRpm >= PID_ACTIVATE_RPM) {
+                    pid_seedIntegral(s_pid, motor_getTargetDuty());
+                    s_pidActive = true;
+                }
+                if (s_pidActive && hallRpm > 0.0f) {
+                    float out = pid_compute(s_pid, (float)s_config.rpm, hallRpm, dt);
+                    motor_setTargetDuty((int)out);
+                }
             }
             break;
+        }
 
         case MillState::PAUSED:
             break;
@@ -91,10 +114,13 @@ void stateMachine_start() {
             hallSensor_resetCount();
             s_elapsedAtPause = 0;
         }
-        s_runStart = millis();
-        s_aligned  = false;
-        s_state    = MillState::RUNNING;
-        motor_setRpm(s_config.rpm);
+        s_runStart  = millis();
+        s_aligned   = false;
+        s_state     = MillState::RUNNING;
+        s_pidActive = false;
+        s_lastPidMs = millis();
+        pid_init(s_pid, PID_KP, PID_KI, PID_KD, MOTOR_MIN_DUTY, MOTOR_MAX_DUTY);
+        motor_setRpm(s_config.rpm);   // open-loop start; PID takes over once running
         Serial.println("[SM] → RUNNING");
     }
 }
@@ -117,8 +143,11 @@ void stateMachine_stop() {
 
 void stateMachine_setRpm(int rpm) {
     s_config.rpm = constrain(rpm, MOTOR_MIN_RPM, MOTOR_MAX_RPM);
-    if (s_state == MillState::RUNNING)
+    if (s_state == MillState::RUNNING) {
+        pid_reset(s_pid);
+        s_pidActive = false;
         motor_setRpm(s_config.rpm);
+    }
 }
 
 void stateMachine_adjustValue(int newValue) {

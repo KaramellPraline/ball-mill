@@ -1,6 +1,8 @@
 package com.ballmill.app.ui.presets
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -21,7 +24,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -29,15 +37,34 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ballmill.app.model.Preset
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PresetGrid(
     presets: List<Preset>,
     activePresetId: String?,
     onSelect: (Preset) -> Unit,
+    onDelete: (String) -> Unit,
     onAdd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Fixed-height grid (not inside a scrollable parent column)
+    var deleteCandidate by remember { mutableStateOf<Preset?>(null) }
+
+    if (deleteCandidate != null) {
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title   = { Text("Delete preset?") },
+            text    = { Text("\"${deleteCandidate!!.name}\" will be removed permanently.") },
+            confirmButton = {
+                TextButton(onClick = { onDelete(deleteCandidate!!.id); deleteCandidate = null }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     LazyVerticalGrid(
         columns             = GridCells.Fixed(2),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -48,9 +75,10 @@ fun PresetGrid(
     ) {
         items(presets, key = { it.id }) { preset ->
             PresetCard(
-                preset   = preset,
-                selected = preset.id == activePresetId,
-                onClick  = { onSelect(preset) }
+                preset     = preset,
+                selected   = preset.id == activePresetId,
+                onClick    = { onSelect(preset) },
+                onLongClick = { deleteCandidate = preset }
             )
         }
         item {
@@ -59,10 +87,10 @@ fun PresetGrid(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PresetCard(preset: Preset, selected: Boolean, onClick: () -> Unit) {
+private fun PresetCard(preset: Preset, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     Card(
-        onClick = onClick,
         colors  = CardDefaults.cardColors(
             containerColor = if (selected)
                 MaterialTheme.colorScheme.primaryContainer
@@ -70,7 +98,10 @@ private fun PresetCard(preset: Preset, selected: Boolean, onClick: () -> Unit) {
                 MaterialTheme.colorScheme.surface
         ),
         border  = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
-        modifier = Modifier.aspectRatio(1f)
+        modifier = Modifier.aspectRatio(1f).combinedClickable(
+            onClick     = onClick,
+            onLongClick = onLongClick
+        )
     ) {
         Column(
             modifier = Modifier.padding(12.dp).fillMaxWidth(),

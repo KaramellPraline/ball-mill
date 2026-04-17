@@ -12,7 +12,7 @@ import com.ballmill.app.network.WebSocketClient
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 
-private val Context.settingsStore by preferencesDataStore(name = "settings")
+private val Context.millConnectionStore by preferencesDataStore(name = "mill_connection")
 
 class MillRepository(private val context: Context) {
 
@@ -25,10 +25,10 @@ class MillRepository(private val context: Context) {
     val wsConnected: StateFlow<Boolean>       = wsClient.connected
 
     suspend fun loadSavedIp(): String =
-        context.settingsStore.data.first()[ipKey] ?: ""
+        context.millConnectionStore.data.first()[ipKey] ?: ""
 
     suspend fun saveIp(ip: String) {
-        context.settingsStore.edit { it[ipKey] = ip }
+        context.millConnectionStore.edit { it[ipKey] = ip }
         restClient.baseUrl = "http://$ip"
         wsClient.connect(ip)
     }
@@ -38,4 +38,5 @@ class MillRepository(private val context: Context) {
     suspend fun pause()  = restClient.postPause()
     suspend fun stop()   = restClient.postStop()
     suspend fun runtimeUpdate(update: RuntimeUpdate) = restClient.postRuntimeUpdate(update)
+    suspend fun setLed(on: Boolean, brightness: Int = 255) = restClient.postLed(on, brightness)
 }

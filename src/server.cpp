@@ -1,6 +1,7 @@
 #include "server.h"
 #include "state_machine.h"
 #include "telemetry.h"
+#include "led_control.h"
 #include <ESPAsyncWebServer.h>
 #include <ArduinoJson.h>
 
@@ -150,6 +151,27 @@ void server_init() {
         nullptr,
         [](AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
             onBodyChunk(req, data, len, index, total, parseRuntimeUpdate);
+        }
+    );
+
+    // POST /control/led
+    s_server.on("/control/led", HTTP_POST,
+        [](AsyncWebServerRequest* req) {
+            auto* ctx = static_cast<BodyCtx*>(req->_tempObject);
+            if (ctx && ctx->ok) sendOk(req);
+            else sendErr(req, "invalid json");
+            delete ctx; req->_tempObject = nullptr;
+        },
+        nullptr,
+        [](AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
+            onBodyChunk(req, data, len, index, total, [](const String& body) {
+                StaticJsonDocument<64> doc;
+                if (deserializeJson(doc, body) != DeserializationError::Ok) return false;
+                String state = doc["state"] | "off";
+                uint8_t brightness = doc["brightness"] | 255;
+                ledControl_set(state == "on", brightness);
+                return true;
+            });
         }
     );
 

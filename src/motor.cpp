@@ -49,4 +49,9 @@ void motor_setDirection(bool forward) {
     digitalWrite(MOTOR_DIR_PIN, forward ? HIGH : LOW);
 }
 
+void motor_setTargetDuty(int duty) {
+    s_targetDuty = constrain(duty, 0, MOTOR_MAX_DUTY);
+}
+
 int motor_getCurrentDuty() { return s_currentDuty; }
+int motor_getTargetDuty()  { return s_targetDuty;  }

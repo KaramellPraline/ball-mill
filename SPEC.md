@@ -754,24 +754,121 @@ app/
 
 ```
 src/
-├── main.cpp               # Setup + loop, state machine tick
-├── wifi_manager.cpp/.h    # WiFi connect, NVS credential storage
-├── server.cpp/.h          # ESPAsyncWebServer REST + WS handlers
-├── ble_service.cpp/.h     # NimBLE service, characteristics, callbacks
-├── motor.cpp/.h           # LEDC PWM, ramp, direction
-├── hall_sensor.cpp/.h     # ISR, RPM calc, alignment flag
-├── state_machine.cpp/.h   # IDLE/RUNNING/PAUSED/ALIGNING logic
-├── telemetry.cpp/.h       # Build + push WebSocket / BLE JSON
-└── config.h               # Pin defs, UUIDs, tuning constants
+├── main.cpp                  # Setup + loop
+├── wifi_manager.cpp/.h       # WiFi connect, NVS credential storage
+├── server.cpp/.h             # ESPAsyncWebServer REST + WS handlers
+├── ble_service.cpp/.h        # NimBLE service, characteristics, callbacks
+├── motor.cpp/.h              # LEDC PWM, ramp, direction, setTargetDuty
+├── hall_sensor.cpp/.h        # ISR, RPM calc, alignment flag
+├── state_machine.cpp/.h      # IDLE/RUNNING/PAUSED/ALIGNING + PID integration
+├── telemetry.cpp/.h          # Build + push WebSocket / BLE JSON (incl. power)
+├── pid_controller.cpp/.h     # Discrete PID with anti-windup
+├── power_monitor.cpp/.h      # INA226 I2C driver (graceful if absent)
+├── led_control.cpp/.h        # Onboard LED + strip MOSFET (LEDC ch 1)
+└── config.h                  # Pin defs, UUIDs, tuning constants
 ```
 
 ---
 
-## 10. Version History
+## 10. Hardware Wiring — V2
+
+### Motor: 5840-31ZY (12 V, 160 RPM gearmotor with encoder)
+
+```
+Motor driver (H-bridge / MOSFET driver)
+  PWM input  ← ESP32 GPIO 16  (LEDC channel 0, 5 kHz)
+  DIR input  ← ESP32 GPIO 17  (HIGH = forward)
+  Motor A    → Motor terminal +
+  Motor B    → Motor terminal −
+  Driver V+  ← 12 V supply
+  Driver GND ← GND
+
+Hall sensor (or encoder channel A)
+  Signal     → ESP32 GPIO 18  (INPUT_PULLUP, interrupt RISING)
+  VCC        ← 3.3 V
+  GND        ← GND
+```
+
+### INA226 Power Monitor (I2C)
+
+```
+INA226 breakout board
+  VCC  ← 3.3 V
+  GND  ← GND
+  SDA  → ESP32 GPIO 21  (I2C default SDA)
+  SCL  → ESP32 GPIO 22  (I2C default SCL)
+  IN+  → 12 V supply rail (before shunt, going to motor driver V+)
+  IN−  → Motor driver V+ input (after shunt)
+
+Shunt resistor: 0.1 Ω / 1 W between IN+ and IN−
+  → Measures motor current up to ~3 A
+  → I²C address: 0x40 (A0, A1 = GND)
+```
+
+### LED Strip (external, MOSFET-driven)
+
+```
+N-channel MOSFET (e.g. IRLZ44N or 2N7000)
+  Gate   ← ESP32 GPIO 19 (via 100 Ω series resistor)  [LEDC ch 1, 1 kHz]
+  Drain  → LED strip cathode (−)
+  Source → GND
+
+LED strip anode (+) → 12 V supply
+Gate pull-down: 10 kΩ to GND (prevents floating gate on boot)
+```
+
+### Onboard LED
+
+```
+ESP32 GPIO 2  (built-in LED, active HIGH on most dev boards)
+```
+
+### Full GPIO Summary
+
+| GPIO | Function             | Direction |
+|------|----------------------|-----------|
+| 2    | Onboard LED          | OUTPUT    |
+| 16   | Motor PWM (LEDC 0)   | OUTPUT    |
+| 17   | Motor DIR            | OUTPUT    |
+| 18   | Hall sensor          | INPUT     |
+| 19   | LED strip (LEDC 1)   | OUTPUT    |
+| 21   | I2C SDA (INA226)     | I2C       |
+| 22   | I2C SCL (INA226)     | I2C       |
+
+---
+
+## 11. V2 Feature Summary
+
+### Android App (V2)
+
+| Feature | Description |
+|---------|-------------|
+| Flashlight toggle | Header icon; toggles ESP32 onboard LED + strip simultaneously |
+| Settings screen | Max power (W) input; link to history |
+| History screen | Scrollable list of last 100 runs; long-press to delete |
+| Power / Load in status | Power (W), Load (%), Current (A) shown when sensor available |
+| Preset deletion | Long-press on preset card → confirmation dialog → delete |
+| Tab order update | Time → Rotations → Presets → Manual |
+| Get IP from BLE | Button in WiFi modal; sends `{"cmd":"get_ip"}` → receives IP |
+
+### ESP32 Firmware (V2)
+
+| Feature | Description |
+|---------|-------------|
+| PID speed control | Activates once hall_rpm > 5; open-loop start with feedforward seed |
+| INA226 power monitor | Samples voltage, current, power at 10 Hz; graceful if absent |
+| LED control | `POST /control/led` + BLE `{"type":"led","state":"on\|off","brightness":N}` |
+| `get_ip` BLE command | Returns current WiFi IP via WIFI_STAT notify |
+| Power telemetry | Adds `power_w`, `voltage`, `current` fields to every telemetry frame |
+
+---
+
+## 12. Version History
 
 | Version | Date | Description |
 |---------|------|-------------|
 | 1.0 | 2026-04-17 | Initial full specification. All subsystems defined. |
+| 2.0 | 2026-04-18 | V2 extension: PID speed control, INA226 power monitoring, LED control, history system, settings screen, preset deletion, tab reorder, BLE get_ip. |
 
 ---
 

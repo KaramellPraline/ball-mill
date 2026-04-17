@@ -19,8 +19,8 @@ import kotlinx.coroutines.launch
 private val TABS = listOf(
     RunMode.TIME      to "Time",
     RunMode.ROTATIONS to "Rotations",
-    RunMode.MANUAL    to "Manual",
-    RunMode.PRESETS   to "Presets"
+    RunMode.PRESETS   to "Presets",
+    RunMode.MANUAL    to "Manual"
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -36,6 +36,7 @@ fun RunModeTabs(
     onRotationsChange: (Int) -> Unit,
     onPresetSelect: (Preset) -> Unit,
     onAddPreset: () -> Unit,
+    onDeletePreset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -79,7 +80,8 @@ fun RunModeTabs(
             onMinutesChange   = onMinutesChange,
             onRotationsChange = onRotationsChange,
             onPresetSelect    = onPresetSelect,
-            onAddPreset       = onAddPreset
+            onAddPreset       = onAddPreset,
+            onDeletePreset    = onDeletePreset
         )
     }
 }

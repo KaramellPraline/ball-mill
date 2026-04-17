@@ -7,7 +7,10 @@ data class TelemetryState(
     val status: MillStatus = MillStatus.STOPPED,
     val hallRpm: Float = 0f,
     val hallCount: Int = 0,
-    val position: String = "unknown"
+    val position: String = "unknown",
+    val powerW: Float = 0f,
+    val voltage: Float = 0f,
+    val current: Float = 0f
 ) {
     val elapsedFormatted: String
         get() {

@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ballmill.app.model.AppSettings
 import com.ballmill.app.model.RunMode
 import com.ballmill.app.ui.connection.BleDeviceSheet
 import com.ballmill.app.ui.connection.WifiConfigModal
@@ -23,17 +24,21 @@ import com.ballmill.app.ui.presets.PresetCreationModal
 import com.ballmill.app.viewmodel.ConnectionViewModel
 import com.ballmill.app.viewmodel.MillViewModel
 import com.ballmill.app.viewmodel.PresetViewModel
+import com.ballmill.app.viewmodel.SettingsViewModel
 
 @Composable
 fun MainScreen(
-    millVm: MillViewModel       = viewModel(),
-    connVm: ConnectionViewModel = viewModel(),
-    presetVm: PresetViewModel   = viewModel()
+    millVm: MillViewModel         = viewModel(),
+    connVm: ConnectionViewModel   = viewModel(),
+    presetVm: PresetViewModel     = viewModel(),
+    settingsVm: SettingsViewModel = viewModel(),
+    onNavigateToSettings: () -> Unit = {}
 ) {
     val millState  by millVm.uiState.collectAsState()
     val connState  by connVm.uiState.collectAsState()
     val presetForm by presetVm.form.collectAsState()
     val presets    by presetVm.presets.collectAsState()
+    val settings   by settingsVm.settings.collectAsState(initial = AppSettings())
 
     // ── BLE permissions ───────────────────────────────────────────────────────
     val blePermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -42,13 +47,10 @@ fun MainScreen(
         arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
     }
 
-    // Always launch the request — Android calls back immediately (granted=true) if already granted,
-    // and shows the system dialog if not. Never skip this with a manual check.
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         if (grants.values.all { it }) connVm.startScan()
-        // If any permission denied the sheet won't open — no crash
     }
 
     // ── Layout ────────────────────────────────────────────────────────────────
@@ -61,15 +63,19 @@ fun MainScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             HeaderBar(
-                connectionState = connState,
-                telemetryStatus = millState.telemetry.status,
-                onBleClick      = { permissionLauncher.launch(blePermissions) },
-                onWifiClick     = { connVm.openWifiModal() }
+                connectionState   = connState,
+                telemetryStatus   = millState.telemetry.status,
+                flashlightOn      = millState.flashlightOn,
+                onFlashlightClick = millVm::toggleFlashlight,
+                onBleClick        = { permissionLauncher.launch(blePermissions) },
+                onWifiClick       = { connVm.openWifiModal() },
+                onSettingsClick   = onNavigateToSettings
             )
 
             StatusCard(
-                telemetry = millState.telemetry,
-                modifier  = Modifier.padding(top = 12.dp)
+                telemetry  = millState.telemetry,
+                maxPowerW  = settings.maxPowerW,
+                modifier   = Modifier.padding(top = 12.dp)
             )
 
             RunModeTabs(
@@ -83,6 +89,7 @@ fun MainScreen(
                 onRotationsChange = millVm::setTargetRotations,
                 onPresetSelect    = { millVm.loadPreset(it); millVm.selectMode(RunMode.PRESETS) },
                 onAddPreset       = { presetVm.openCreate() },
+                onDeletePreset    = presetVm::deletePreset,
                 modifier          = Modifier.padding(top = 12.dp)
             )
 
@@ -115,12 +122,13 @@ fun MainScreen(
 
         if (connState.showWifiModal) {
             WifiConfigModal(
-                state      = connState,
-                onDismiss  = connVm::closeWifiModal,
-                onSsid     = connVm::setSsid,
-                onPassword = connVm::setPassword,
-                onConnect  = { connVm.connectWifi(millVm.repository) },
-                onUseIp    = { ip -> connVm.connectDirectIp(ip, millVm.repository) }
+                state          = connState,
+                onDismiss      = connVm::closeWifiModal,
+                onSsid         = connVm::setSsid,
+                onPassword     = connVm::setPassword,
+                onConnect      = { connVm.connectWifi(millVm.repository) },
+                onUseIp        = { ip -> connVm.connectDirectIp(ip, millVm.repository) },
+                onGetIpFromBle = { connVm.getIpFromBle(millVm.repository) }
             )
         }
 

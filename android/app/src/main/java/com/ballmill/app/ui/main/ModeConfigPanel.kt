@@ -42,6 +42,7 @@ fun ModeConfigPanel(
     onRotationsChange: (Int) -> Unit,
     onPresetSelect: (Preset) -> Unit,
     onAddPreset: () -> Unit,
+    onDeletePreset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxWidth().padding(16.dp)) {
@@ -93,6 +94,7 @@ fun ModeConfigPanel(
                     presets        = presets,
                     activePresetId = millState.activePreset?.id,
                     onSelect       = onPresetSelect,
+                    onDelete       = onDeletePreset,
                     onAdd          = onAddPreset
                 )
             }

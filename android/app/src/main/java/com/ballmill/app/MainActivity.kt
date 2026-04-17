@@ -4,7 +4,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.ballmill.app.ui.main.MainScreen
 import com.ballmill.app.ui.theme.BallMillTheme
 
 class MainActivity : ComponentActivity() {
@@ -13,7 +12,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             BallMillTheme {
-                MainScreen()
+                AppRoot()
             }
         }
     }

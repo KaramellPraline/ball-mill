@@ -80,6 +80,15 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun getIpFromBle(millRepo: MillRepository) {
+        viewModelScope.launch {
+            val payload = """{"cmd":"get_ip"}"""
+            bleManager.writeCommand(payload)
+            // Response arrives via wifiStatusFlow → handleWifiStatusResponse
+            // which fills assignedIp and calls millRepo implicitly via the caller
+        }
+    }
+
     // ── BLE scan ──────────────────────────────────────────────────────────────
 
     private var scanJob: Job? = null

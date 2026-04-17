@@ -46,4 +46,7 @@ class RestClient {
 
     suspend fun postRuntimeUpdate(update: RuntimeUpdate): Result<Unit> =
         post("/control/runtime_update", json.encodeToString(update))
+
+    suspend fun postLed(on: Boolean, brightness: Int = 255): Result<Unit> =
+        post("/control/led", """{"state":"${if (on) "on" else "off"}","brightness":$brightness}""")
 }

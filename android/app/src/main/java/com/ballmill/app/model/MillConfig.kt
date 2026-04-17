@@ -26,7 +26,10 @@ data class TelemetryMessage(
     val status: String = "stopped",
     val hall_rpm: Float = 0f,
     val hall_count: Int = 0,
-    val position: String = "unknown"
+    val position: String = "unknown",
+    val power_w: Float = 0f,
+    val voltage: Float = 0f,
+    val current: Float = 0f
 ) {
     fun toTelemetryState() = com.ballmill.app.model.TelemetryState(
         timeElapsed  = time,
@@ -35,6 +38,9 @@ data class TelemetryMessage(
         status       = MillStatus.fromString(status),
         hallRpm      = hall_rpm,
         hallCount    = hall_count,
-        position     = position
+        position     = position,
+        powerW       = power_w,
+        voltage      = voltage,
+        current      = current
     )
 }

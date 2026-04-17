@@ -42,7 +42,8 @@ fun WifiConfigModal(
     onSsid: (String) -> Unit,
     onPassword: (String) -> Unit,
     onConnect: () -> Unit,
-    onUseIp: (String) -> Unit
+    onUseIp: (String) -> Unit,
+    onGetIpFromBle: () -> Unit = {}
 ) {
     val sheetState   = rememberModalBottomSheetState()
     val uriHandler   = LocalUriHandler.current
@@ -140,6 +141,12 @@ fun WifiConfigModal(
                     modifier = Modifier.padding(top = 8.dp)
                 ) { Text("Use") }
             }
+
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick  = onGetIpFromBle,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Get IP from BLE") }
         }
     }
 }

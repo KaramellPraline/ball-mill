@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ballmill.app.model.Drum
+import com.ballmill.app.model.HistoryEntry
 import com.ballmill.app.model.MillConfig
 import com.ballmill.app.model.MillStatus
 import com.ballmill.app.model.Preset
@@ -11,6 +12,7 @@ import com.ballmill.app.model.RunMode
 import com.ballmill.app.model.RuntimeUpdate
 import com.ballmill.app.model.TelemetryState
 import com.ballmill.app.notifications.NotificationHelper
+import com.ballmill.app.repository.HistoryRepository
 import com.ballmill.app.repository.MillRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,36 +24,40 @@ data class MillUiState(
     val selectedMode: RunMode = RunMode.TIME,
     val rpm: Int = 60,
     val drum: Drum = Drum.A,
-    // Time mode
     val hours: Int = 0,
     val minutes: Int = 30,
-    // Rotations mode
     val targetRotations: Int = 1000,
-    // Runtime adjust
     val runtimePanelExpanded: Boolean = false,
     val runtimeRpm: Int = 60,
     val runtimeValue: Int = 0,
-    // Telemetry
     val telemetry: TelemetryState = TelemetryState(),
-    // Active preset (Presets tab)
-    val activePreset: Preset? = null
+    val activePreset: Preset? = null,
+    val flashlightOn: Boolean = false
 )
 
 class MillViewModel(application: Application) : AndroidViewModel(application) {
 
     val repository = MillRepository(application)
+    private val historyRepo = HistoryRepository(application)
 
     private val _uiState = MutableStateFlow(MillUiState())
     val uiState: StateFlow<MillUiState> = _uiState.asStateFlow()
 
     private var prevStatus: MillStatus = MillStatus.STOPPED
+    private var runStartTime: Long = 0L
+    private var runStartRevolutions: Int = 0
 
     init {
         viewModelScope.launch {
             repository.telemetry.collect { t ->
                 _uiState.update { it.copy(telemetry = t) }
                 val cur = t.status
+                if (cur == MillStatus.RUNNING && prevStatus != MillStatus.RUNNING) {
+                    runStartTime = System.currentTimeMillis()
+                    runStartRevolutions = t.revolutions
+                }
                 if (cur == MillStatus.STOPPED && prevStatus != MillStatus.STOPPED) {
+                    recordHistory(t, "completed")
                     fireCompletionNotification()
                 }
                 prevStatus = cur
@@ -97,7 +103,17 @@ class MillViewModel(application: Application) : AndroidViewModel(application) {
 
     fun pause() = viewModelScope.launch { repository.pause() }
 
-    fun stop() = viewModelScope.launch { repository.stop() }
+    fun stop() = viewModelScope.launch {
+        val t = _uiState.value.telemetry
+        recordHistory(t, "stopped")
+        repository.stop()
+    }
+
+    fun toggleFlashlight() {
+        val newState = !_uiState.value.flashlightOn
+        _uiState.update { it.copy(flashlightOn = newState) }
+        viewModelScope.launch { repository.setLed(newState) }
+    }
 
     fun sendRuntimeUpdate() {
         val s = _uiState.value
@@ -131,6 +147,29 @@ class MillViewModel(application: Application) : AndroidViewModel(application) {
             rpm   = s.rpm,
             drum  = s.drum.name
         )
+    }
+
+    private fun recordHistory(t: TelemetryState, reason: String) {
+        val s = _uiState.value
+        val duration = ((System.currentTimeMillis() - runStartTime) / 1000).toInt()
+        val revs = t.revolutions - runStartRevolutions
+        val preset = s.activePreset
+        val entry = HistoryEntry(
+            mode              = preset?.mode ?: s.selectedMode.toApiString(),
+            targetValue       = preset?.value ?: when (s.selectedMode) {
+                RunMode.TIME      -> s.hours * 3600 + s.minutes * 60
+                RunMode.ROTATIONS -> s.targetRotations
+                else              -> 0
+            },
+            rpm               = s.rpm,
+            drum              = s.drum.name,
+            weight            = preset?.weight ?: 0,
+            material          = preset?.material ?: "",
+            actualDuration    = duration.coerceAtLeast(0),
+            actualRevolutions = revs.coerceAtLeast(0),
+            completionReason  = reason
+        )
+        viewModelScope.launch { historyRepo.addEntry(entry) }
     }
 
     private fun fireCompletionNotification() {

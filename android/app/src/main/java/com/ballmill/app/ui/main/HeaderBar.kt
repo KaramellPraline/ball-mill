@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,8 +36,11 @@ import com.ballmill.app.viewmodel.ConnectionUiState
 fun HeaderBar(
     connectionState: ConnectionUiState,
     telemetryStatus: MillStatus,
+    flashlightOn: Boolean,
+    onFlashlightClick: () -> Unit,
     onBleClick: () -> Unit,
     onWifiClick: () -> Unit,
+    onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -49,6 +55,14 @@ fun HeaderBar(
         )
 
         Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onFlashlightClick) {
+                Icon(
+                    imageVector = if (flashlightOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
+                    contentDescription = "Flashlight",
+                    tint = if (flashlightOn) MaterialTheme.colorScheme.tertiary
+                           else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                )
+            }
             IconButton(onClick = onBleClick) {
                 Icon(
                     imageVector = Icons.Default.Bluetooth,
@@ -56,7 +70,6 @@ fun HeaderBar(
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
-
             IconButton(onClick = onWifiClick) {
                 Icon(
                     imageVector = Icons.Default.Wifi,
@@ -64,7 +77,13 @@ fun HeaderBar(
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
-
+            IconButton(onClick = onSettingsClick) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "Settings",
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+            }
             Spacer(Modifier.width(4.dp))
             StatusPill(telemetryStatus)
         }

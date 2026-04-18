@@ -33,6 +33,19 @@ class MillRepository(private val context: Context) {
         wsClient.connect(ip)
     }
 
+    suspend fun initBaseUrlFromSavedIp(): Boolean {
+        val ip = loadSavedIp()
+        return if (ip.isNotBlank()) {
+            restClient.baseUrl = "http://$ip"
+            true
+        } else {
+            false
+        }
+    }
+
+    suspend fun sendSettings(maxRpm: Int, kp: Float, ki: Float, kd: Float) =
+        restClient.postSettings(maxRpm, kp, ki, kd)
+
     suspend fun configure(config: MillConfig) = restClient.postConfig(config)
     suspend fun start()  = restClient.postStart()
     suspend fun pause()  = restClient.postPause()

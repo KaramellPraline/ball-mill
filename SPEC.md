@@ -126,6 +126,7 @@ The system supports three automated run modes (Time, Rotations, Manual) plus sav
 ├──────────────────────────────────┤
 │ Run Mode Tabs                    │
 │  [Time] [Rotations] [Manual] [Presets] │
+│  (collapsed while machine is running or paused)        │
 ├──────────────────────────────────┤
 │ Mode Configuration               │
 │  (content changes per tab)       │
@@ -151,7 +152,7 @@ The system supports three automated run modes (Time, Rotations, Manual) plus sav
 
 | Field | Format | Source |
 |-------|--------|--------|
-| Elapsed Time | `HH:MM:SS` | WebSocket `time` field (seconds → formatted) |
+| Elapsed Time | `HH:MM:SS` | WebSocket `time` field (seconds → formatted), stable across pause/resume |
 | Revolutions | Integer | WebSocket `revolutions` |
 | RPM | Decimal (1 dp) | WebSocket `rpm` |
 
@@ -457,7 +458,7 @@ ESP32 → App message:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `time` | integer | Elapsed seconds since last START |
+| `time` | integer | Elapsed seconds since last START; reported consistently even after pause/resume |
 | `revolutions` | integer | Total Hall pulses since START |
 | `rpm` | float | Commanded / filtered RPM |
 | `status` | string | `"running"`, `"paused"`, `"stopped"`, `"aligning"` |

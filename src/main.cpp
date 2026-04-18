@@ -3,6 +3,7 @@
 #include "state_machine.h"
 #include "motor.h"
 #include "hall_sensor.h"
+#include "settings_manager.h"
 #include "wifi_manager.h"
 #include "server.h"
 #include "ble_service.h"
@@ -13,8 +14,7 @@
 void setup() {
     Serial.begin(115200);
     Serial.println("\n[Boot] Ball Mill Controller starting…");
-
-    motor_init();
+    settings_manager_init();    motor_init();
     Serial.println("[Boot] Motor OK");
 
     hallSensor_init();

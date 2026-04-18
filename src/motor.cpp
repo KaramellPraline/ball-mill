@@ -1,14 +1,17 @@
 #include "motor.h"
 #include "config.h"
+#include "settings_manager.h"
 
 static int  s_currentDuty  = 0;
 static int  s_targetDuty   = 0;
+static int  s_maxRpm       = MOTOR_MAX_RPM;
 static bool s_forward       = true;
 static unsigned long s_lastRampMs = 0;
 
 static int rpmToDuty(int rpm) {
-    rpm = constrain(rpm, MOTOR_MIN_RPM, MOTOR_MAX_RPM);
-    return map(rpm, MOTOR_MIN_RPM, MOTOR_MAX_RPM, MOTOR_MIN_DUTY, MOTOR_MAX_DUTY);
+    int maxRpm = max(s_maxRpm, MOTOR_MIN_RPM + 1);
+    rpm = constrain(rpm, MOTOR_MIN_RPM, maxRpm);
+    return map(rpm, MOTOR_MIN_RPM, maxRpm, MOTOR_MIN_DUTY, MOTOR_MAX_DUTY);
 }
 
 void motor_init() {
@@ -36,6 +39,16 @@ void motor_update() {
 
 void motor_setRpm(int rpm) {
     s_targetDuty = (rpm <= 0) ? 0 : rpmToDuty(rpm);
+}
+
+void motor_setMaxRpm(int rpm) {
+    if (rpm > MOTOR_MIN_RPM) {
+        s_maxRpm = rpm;
+    }
+}
+
+int motor_getMaxRpm() {
+    return max(s_maxRpm, MOTOR_MIN_RPM + 1);
 }
 
 void motor_stop() {

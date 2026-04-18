@@ -32,7 +32,9 @@ data class MillUiState(
     val runtimeValue: Int = 0,
     val telemetry: TelemetryState = TelemetryState(),
     val activePreset: Preset? = null,
-    val flashlightOn: Boolean = false
+    val flashlightOn: Boolean = false,
+    val controlInfo: String = "",
+    val controlError: String = ""
 )
 
 class MillViewModel(application: Application) : AndroidViewModel(application) {
@@ -93,32 +95,59 @@ class MillViewModel(application: Application) : AndroidViewModel(application) {
 
     fun start() {
         val s = _uiState.value
-        _uiState.update { it.copy(runtimePanelExpanded = false) }
+        _uiState.update { it.copy(runtimePanelExpanded = false, controlError = "", controlInfo = "Sending config...") }
         viewModelScope.launch {
             val config = buildConfig(s)
             repository.configure(config)
+                .onFailure { e ->
+                    _uiState.update { it.copy(controlError = "Failed to send config: ${e.message}", controlInfo = "") }
+                    return@launch
+                }
+                .onSuccess {
+                    _uiState.update { it.copy(controlInfo = "Starting mill...") }
+                }
+
             repository.start()
+                .onSuccess {
+                    _uiState.update { it.copy(controlInfo = "Start command sent", controlError = "") }
+                }
+                .onFailure { e ->
+                    _uiState.update { it.copy(controlError = "Failed to start: ${e.message}", controlInfo = "") }
+                }
         }
     }
 
-    fun pause() = viewModelScope.launch { repository.pause() }
+    fun pause() = viewModelScope.launch {
+        repository.pause()
+            .onSuccess { _uiState.update { it.copy(controlInfo = "Paused", controlError = "") } }
+            .onFailure { e -> _uiState.update { it.copy(controlError = "Pause failed: ${e.message}", controlInfo = "") } }
+    }
 
     fun stop() = viewModelScope.launch {
         val t = _uiState.value.telemetry
         recordHistory(t, "stopped")
         repository.stop()
+            .onSuccess { _uiState.update { it.copy(controlInfo = "Stopped", controlError = "") } }
+            .onFailure { e -> _uiState.update { it.copy(controlError = "Stop failed: ${e.message}", controlInfo = "") } }
     }
 
     fun toggleFlashlight() {
         val newState = !_uiState.value.flashlightOn
-        _uiState.update { it.copy(flashlightOn = newState) }
-        viewModelScope.launch { repository.setLed(newState) }
+        _uiState.update { it.copy(flashlightOn = newState, controlError = "", controlInfo = "Sending LED command...") }
+        viewModelScope.launch {
+            repository.setLed(newState)
+                .onSuccess { _uiState.update { it.copy(controlInfo = "LED command sent", controlError = "") } }
+                .onFailure { e -> _uiState.update { it.copy(controlError = "LED failed: ${e.message}", controlInfo = "") } }
+        }
     }
 
     fun sendRuntimeUpdate() {
         val s = _uiState.value
+        _uiState.update { it.copy(controlError = "", controlInfo = "Updating runtime...") }
         viewModelScope.launch {
             repository.runtimeUpdate(RuntimeUpdate(rpm = s.runtimeRpm, value = s.runtimeValue))
+                .onSuccess { _uiState.update { it.copy(controlInfo = "Runtime updated", controlError = "") } }
+                .onFailure { e -> _uiState.update { it.copy(controlError = "Runtime update failed: ${e.message}", controlInfo = "") } }
         }
     }
 

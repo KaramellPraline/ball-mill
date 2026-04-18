@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.ballmill.app.viewmodel.ConnectionStatus
 import com.ballmill.app.viewmodel.ConnectionUiState
 
+private const val DEFAULT_ESP_IP = "192.168.74.160"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WifiConfigModal(
@@ -48,7 +50,7 @@ fun WifiConfigModal(
     val sheetState   = rememberModalBottomSheetState()
     val uriHandler   = LocalUriHandler.current
     var showPass     by remember { mutableStateOf(false) }
-    var directIp     by remember { mutableStateOf("") }
+    var directIp     by remember { mutableStateOf(state.assignedIp.ifBlank { DEFAULT_ESP_IP }) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -90,6 +92,11 @@ fun WifiConfigModal(
             if (state.wifiError.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Text(state.wifiError, color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelSmall)
+            }
+            if (state.wifiInfo.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(state.wifiInfo, color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelSmall)
             }
 

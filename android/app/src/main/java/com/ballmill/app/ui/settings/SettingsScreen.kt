@@ -1,6 +1,7 @@
 package com.ballmill.app.ui.settings
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,7 +29,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -46,6 +50,12 @@ fun SettingsScreen(
     var maxPowerInput by remember(settings.maxPowerW) {
         mutableStateOf(settings.maxPowerW.toInt().toString())
     }
+    var maxRpmInput by remember(settings.maxRpm) { mutableStateOf(settings.maxRpm.toString()) }
+    var pidKpInput by remember(settings.pidKp) { mutableStateOf(settings.pidKp.toString()) }
+    var pidKiInput by remember(settings.pidKi) { mutableStateOf(settings.pidKi.toString()) }
+    var pidKdInput by remember(settings.pidKd) { mutableStateOf(settings.pidKd.toString()) }
+    var commitStatus by remember { mutableStateOf("") }
+    val coroutineScope = rememberCoroutineScope()
 
     Scaffold(
         topBar = {
@@ -101,6 +111,82 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
+
+            Spacer(Modifier.height(24.dp))
+            Text("Motor Settings", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value         = maxRpmInput,
+                onValueChange = { maxRpmInput = it.filter { c -> c.isDigit() } },
+                label         = { Text("Max RPM") },
+                singleLine    = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier      = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(16.dp))
+            Text("PID Settings", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value         = pidKpInput,
+                onValueChange = { pidKpInput = it.filter { c -> c.isDigit() || c == '.' } },
+                label         = { Text("Kp") },
+                singleLine    = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier      = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value         = pidKiInput,
+                onValueChange = { pidKiInput = it.filter { c -> c.isDigit() || c == '.' } },
+                label         = { Text("Ki") },
+                singleLine    = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier      = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value         = pidKdInput,
+                onValueChange = { pidKdInput = it.filter { c -> c.isDigit() || c == '.' } },
+                label         = { Text("Kd") },
+                singleLine    = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier      = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Button(onClick = {
+                    val maxRpm = maxRpmInput.toIntOrNull()
+                    val kp     = pidKpInput.toFloatOrNull()
+                    val ki     = pidKiInput.toFloatOrNull()
+                    val kd     = pidKdInput.toFloatOrNull()
+                    if (maxRpm == null || kp == null || ki == null || kd == null) {
+                        commitStatus = "Enter valid RPM and PID values"
+                        return@Button
+                    }
+                    coroutineScope.launch {
+                        commitStatus = "Saving…"
+                        val result = settingsVm.commitSettings(maxRpm, kp, ki, kd)
+                        commitStatus = result.fold(
+                            { "Settings committed to ESP" },
+                            { "Commit failed: ${it.message}" }
+                        )
+                    }
+                }) {
+                    Text("Commit")
+                }
+            }
+
+            if (commitStatus.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(commitStatus, style = MaterialTheme.typography.bodySmall)
+            }
 
             Spacer(Modifier.height(24.dp))
             Text("History", style = MaterialTheme.typography.titleMedium)

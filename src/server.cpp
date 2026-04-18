@@ -1,5 +1,6 @@
 #include "server.h"
 #include "state_machine.h"
+#include "settings_manager.h"
 #include "telemetry.h"
 #include "led_control.h"
 #include <ESPAsyncWebServer.h>
@@ -81,6 +82,50 @@ static bool parseRuntimeUpdate(const String& body) {
     if (doc.containsKey("value")) stateMachine_adjustValue(doc["value"]);
     return true;
 }
+static bool parseSettings(const String& body) {
+    StaticJsonDocument<256> doc;
+    if (deserializeJson(doc, body) != DeserializationError::Ok) return false;
+    if (!doc.containsKey("max_rpm") || !doc.containsKey("pid_kp") ||
+        !doc.containsKey("pid_ki")  || !doc.containsKey("pid_kd")) {
+        return false;
+    }
+
+    int maxRpm   = doc["max_rpm"] | MOTOR_MAX_RPM;
+    float kp     = doc["pid_kp"]  | PID_KP;
+    float ki     = doc["pid_ki"]  | PID_KI;
+    float kd     = doc["pid_kd"]  | PID_KD;
+
+    settings_manager_setMaxRpm(maxRpm);
+    settings_manager_setPidKp(kp);
+    settings_manager_setPidKi(ki);
+    settings_manager_setPidKd(kd);
+    motor_setMaxRpm(settings_manager_getMaxRpm());
+
+    return true;
+}
+
+
+static bool parseSettings(const String& body) {
+    StaticJsonDocument<256> doc;
+    if (deserializeJson(doc, body) != DeserializationError::Ok) return false;
+    if (!doc.containsKey("max_rpm") || !doc.containsKey("pid_kp") ||
+        !doc.containsKey("pid_ki")  || !doc.containsKey("pid_kd")) {
+        return false;
+    }
+
+    int maxRpm   = doc["max_rpm"] | MOTOR_MAX_RPM;
+    float kp     = doc["pid_kp"]  | PID_KP;
+    float ki     = doc["pid_ki"]  | PID_KI;
+    float kd     = doc["pid_kd"]  | PID_KD;
+
+    settings_manager_setMaxRpm(maxRpm);
+    settings_manager_setPidKp(kp);
+    settings_manager_setPidKi(ki);
+    settings_manager_setPidKd(kd);
+    motor_setMaxRpm(settings_manager_getMaxRpm());
+
+    return true;
+}
 
 // ── WebSocket ─────────────────────────────────────────────────────────────────
 
@@ -131,7 +176,21 @@ void server_init() {
     // POST /control/pause
     s_server.on("/control/pause", HTTP_POST, [](AsyncWebServerRequest* req) {
         stateMachine_pause();
-        sendOk(req);
+        sendOk(req);settings
+    s_server.on("/control/settings", HTTP_POST,
+        [](AsyncWebServerRequest* req) {
+            auto* ctx = static_cast<BodyCtx*>(req->_tempObject);
+            if (ctx && ctx->ok) sendOk(req);
+            else sendErr(req, "invalid json");
+            delete ctx; req->_tempObject = nullptr;
+        },
+        nullptr,
+        [](AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
+            onBodyChunk(req, data, len, index, total, parseSettings);
+        }
+    );
+
+    // POST /control/
     });
 
     // POST /control/stop
@@ -151,6 +210,20 @@ void server_init() {
         nullptr,
         [](AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
             onBodyChunk(req, data, len, index, total, parseRuntimeUpdate);
+        }
+    );
+
+    // POST /control/settings
+    s_server.on("/control/settings", HTTP_POST,
+        [](AsyncWebServerRequest* req) {
+            auto* ctx = static_cast<BodyCtx*>(req->_tempObject);
+            if (ctx && ctx->ok) sendOk(req);
+            else sendErr(req, "invalid json");
+            delete ctx; req->_tempObject = nullptr;
+        },
+        nullptr,
+        [](AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
+            onBodyChunk(req, data, len, index, total, parseSettings);
         }
     );
 

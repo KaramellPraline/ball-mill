@@ -49,4 +49,7 @@ class RestClient {
 
     suspend fun postLed(on: Boolean, brightness: Int = 255): Result<Unit> =
         post("/control/led", """{"state":"${if (on) "on" else "off"}","brightness":$brightness}""")
+
+    suspend fun postSettings(maxRpm: Int, kp: Float, ki: Float, kd: Float): Result<Unit> =
+        post("/control/settings", """{"max_rpm":$maxRpm,"pid_kp":$kp,"pid_ki":$ki,"pid_kd":$kd}""")
 }

@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.first
 
 private val Context.millConnectionStore by preferencesDataStore(name = "mill_connection")
 
+private const val DEFAULT_HOST = "my-ball-mill.local"
+
 class MillRepository(private val context: Context) {
 
     private val restClient = RestClient()
@@ -25,7 +27,7 @@ class MillRepository(private val context: Context) {
     val wsConnected: StateFlow<Boolean>       = wsClient.connected
 
     suspend fun loadSavedIp(): String =
-        context.millConnectionStore.data.first()[ipKey] ?: ""
+        context.millConnectionStore.data.first()[ipKey] ?: DEFAULT_HOST
 
     suspend fun saveIp(ip: String) {
         context.millConnectionStore.edit { it[ipKey] = ip }
@@ -34,13 +36,10 @@ class MillRepository(private val context: Context) {
     }
 
     suspend fun initBaseUrlFromSavedIp(): Boolean {
-        val ip = loadSavedIp()
-        return if (ip.isNotBlank()) {
-            restClient.baseUrl = "http://$ip"
-            true
-        } else {
-            false
-        }
+        val host = loadSavedIp()
+        restClient.baseUrl = "http://$host"
+        wsClient.connect(host)
+        return true
     }
 
     suspend fun sendSettings(maxRpm: Int, kp: Float, ki: Float, kd: Float) =
@@ -52,4 +51,6 @@ class MillRepository(private val context: Context) {
     suspend fun stop()   = restClient.postStop()
     suspend fun runtimeUpdate(update: RuntimeUpdate) = restClient.postRuntimeUpdate(update)
     suspend fun setLed(on: Boolean, brightness: Int = 255) = restClient.postLed(on, brightness)
+    suspend fun getStatus(): String = restClient.getStatus()
+    fun currentHost(): String = restClient.baseUrl.removePrefix("http://")
 }

@@ -43,13 +43,14 @@ fun ModeConfigPanel(
     onPresetSelect: (Preset) -> Unit,
     onAddPreset: () -> Unit,
     onDeletePreset: (String) -> Unit = {},
+    maxRpm: Int = 120,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxWidth().padding(16.dp)) {
 
         // ── Common controls (all non-preset modes) ────────────────────────────
         if (mode != RunMode.PRESETS) {
-            RpmSlider(rpm = millState.rpm, onRpmChange = onRpmChange)
+            RpmSlider(rpm = millState.rpm, onRpmChange = onRpmChange, maxRpm = maxRpm)
             Spacer(Modifier.height(12.dp))
             DrumDropdown(selected = millState.drum, onSelect = onDrumChange)
             Spacer(Modifier.height(16.dp))
@@ -105,14 +106,15 @@ fun ModeConfigPanel(
 // ── Reusable sub-components ───────────────────────────────────────────────────
 
 @Composable
-fun RpmSlider(rpm: Int, onRpmChange: (Int) -> Unit, range: IntRange = 10..120) {
+fun RpmSlider(rpm: Int, onRpmChange: (Int) -> Unit, maxRpm: Int = 120) {
+    val range = 10..maxRpm.coerceAtLeast(15)
     Column {
         Text("RPM: $rpm", style = MaterialTheme.typography.labelLarge)
         Slider(
-            value         = rpm.toFloat(),
+            value         = rpm.coerceIn(range).toFloat(),
             onValueChange = { onRpmChange(it.toInt()) },
             valueRange    = range.first.toFloat()..range.last.toFloat(),
-            steps         = (range.last - range.first) / 5 - 1
+            steps         = ((range.last - range.first) / 5 - 1).coerceAtLeast(0)
         )
     }
 }

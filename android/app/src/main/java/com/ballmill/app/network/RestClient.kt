@@ -52,4 +52,11 @@ class RestClient {
 
     suspend fun postSettings(maxRpm: Int, kp: Float, ki: Float, kd: Float): Result<Unit> =
         post("/control/settings", """{"max_rpm":$maxRpm,"pid_kp":$kp,"pid_ki":$ki,"pid_kd":$kd}""")
+
+    suspend fun getStatus(): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder().url("$baseUrl/status").get().build()
+            client.newCall(req).execute().use { it.body?.string() ?: "" }
+        }.getOrElse { throw it }
+    }
 }

@@ -37,6 +37,7 @@ fun RunModeTabs(
     onPresetSelect: (Preset) -> Unit,
     onAddPreset: () -> Unit,
     onDeletePreset: (String) -> Unit = {},
+    maxRpm: Int = 120,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -81,7 +82,8 @@ fun RunModeTabs(
             onRotationsChange = onRotationsChange,
             onPresetSelect    = onPresetSelect,
             onAddPreset       = onAddPreset,
-            onDeletePreset    = onDeletePreset
+            onDeletePreset    = onDeletePreset,
+            maxRpm            = maxRpm
         )
     }
 }

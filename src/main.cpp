@@ -50,6 +50,7 @@ void loop() {
     powerMonitor_update();
 
     wifiManager_loop();
+    wifiManager_udpLoop();
 
     static bool serverStarted = false;
     if (!serverStarted && wifiManager_isConnected()) {

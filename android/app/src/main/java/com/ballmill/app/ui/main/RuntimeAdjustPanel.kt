@@ -32,6 +32,7 @@ fun RuntimeAdjustPanel(
     onRpmChange: (Int) -> Unit,
     onValueChange: (Int) -> Unit,
     onApply: () -> Unit,
+    maxRpm: Int = 120,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -63,8 +64,9 @@ fun RuntimeAdjustPanel(
             AnimatedVisibility(visible = millState.runtimePanelExpanded) {
                 Column(modifier = Modifier.padding(bottom = 12.dp)) {
                     RpmSlider(
-                        rpm       = millState.runtimeRpm,
-                        onRpmChange = onRpmChange
+                        rpm         = millState.runtimeRpm,
+                        onRpmChange = onRpmChange,
+                        maxRpm      = maxRpm
                     )
 
                     when (millState.selectedMode) {

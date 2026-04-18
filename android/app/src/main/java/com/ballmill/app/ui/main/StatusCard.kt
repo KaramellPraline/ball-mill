@@ -21,6 +21,7 @@ import com.ballmill.app.model.TelemetryState
 fun StatusCard(
     telemetry: TelemetryState,
     maxPowerW: Float = 0f,
+    energyWh: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val loadPct = if (maxPowerW > 0f) (telemetry.powerW / maxPowerW * 100f).coerceIn(0f, 999f) else null
@@ -38,7 +39,7 @@ fun StatusCard(
                 StatItem("Revolutions", telemetry.revolutions.toString())
                 StatItem("RPM",         "%.1f".format(telemetry.rpm))
             }
-            if (telemetry.powerW > 0f || loadPct != null) {
+            if (telemetry.powerW > 0f || loadPct != null || energyWh >= 0.001f) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
@@ -47,6 +48,8 @@ fun StatusCard(
                     if (loadPct != null)
                         StatItem("Load", "%.0f%%".format(loadPct))
                     StatItem("Current", "%.2fA".format(telemetry.current))
+                    if (energyWh >= 0.001f)
+                        StatItem("Energy", "%.2f Wh".format(energyWh))
                 }
             }
         }

@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ballmill.app.ble.BleConnectionState
 import com.ballmill.app.ble.BleManager
+import com.ballmill.app.network.ESPDiscoveryManager
 import com.ballmill.app.repository.MillRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,21 +87,46 @@ class ConnectionViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun getIpFromBle(millRepo: MillRepository) {
-        this.millRepo = millRepo
+    fun testConnection(millRepo: MillRepository, onResult: (String) -> Unit) {
         viewModelScope.launch {
-            if (bleState.value != BleConnectionState.CONNECTED) {
-                _uiState.update { it.copy(wifiError = "BLE not connected", wifiInfo = "") }
-                return@launch
+            val start = System.currentTimeMillis()
+            val result = runCatching {
+                millRepo.getStatus()
             }
-            _uiState.update { it.copy(wifiError = "", wifiInfo = "Requesting IP from BLE...") }
-            val payload = """{"cmd":"get_ip"}"""
-            val ok = bleManager.writeCommand(payload)
-            if (!ok) {
-                _uiState.update { it.copy(wifiError = "BLE get IP failed", wifiInfo = "") }
+            val ms = System.currentTimeMillis() - start
+            result.fold(
+                onSuccess = { onResult("OK (${ms}ms)  $it") },
+                onFailure = { onResult("FAIL: ${it.message}") }
+            )
+        }
+    }
+
+    fun autoDiscover(millRepo: MillRepository) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(
+                status    = ConnectionStatus.WIFI_CONNECTING,
+                wifiInfo  = "Discovering ESP32 on network…",
+                wifiError = ""
+            )}
+            val ip = ESPDiscoveryManager(getApplication()).findESP()
+            if (ip != null) {
+                this@ConnectionViewModel.millRepo = millRepo
+                millRepo.saveIp(ip)
+                _uiState.update { it.copy(
+                    status        = ConnectionStatus.WIFI_CONNECTED,
+                    assignedIp    = ip,
+                    savedIp       = ip,
+                    showWifiModal = false,
+                    wifiInfo      = "ESP32 found at $ip",
+                    wifiError     = ""
+                )}
+            } else {
+                _uiState.update { it.copy(
+                    status    = ConnectionStatus.DISCONNECTED,
+                    wifiError = "ESP32 not found on network",
+                    wifiInfo  = ""
+                )}
             }
-            // Response arrives via wifiStatusFlow → handleWifiStatusResponse
-            // which fills assignedIp and calls millRepo implicitly via the caller
         }
     }
 

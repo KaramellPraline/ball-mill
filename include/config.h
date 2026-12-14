@@ -50,6 +50,32 @@
 #define MQTT_DEFAULT_BASE   "ballmill"
 #define MQTT_TELEMETRY_MS   1000
 
+// Build-time credentials from KP Vault (generated include/credentials.h, git-ignored)
+#if __has_include("credentials.h")
+#include "credentials.h"
+#endif
+#ifndef DEFAULT_WIFI_SSID
+#define DEFAULT_WIFI_SSID ""
+#endif
+#ifndef DEFAULT_WIFI_PASSWORD
+#define DEFAULT_WIFI_PASSWORD ""
+#endif
+#ifndef DEFAULT_MQTT_HOST
+#define DEFAULT_MQTT_HOST MQTT_DEFAULT_HOST
+#endif
+#ifndef DEFAULT_MQTT_PORT
+#define DEFAULT_MQTT_PORT MQTT_DEFAULT_PORT
+#endif
+#ifndef DEFAULT_MQTT_USER
+#define DEFAULT_MQTT_USER ""
+#endif
+#ifndef DEFAULT_MQTT_PASSWORD
+#define DEFAULT_MQTT_PASSWORD ""
+#endif
+#ifndef CREDENTIALS_REV
+#define CREDENTIALS_REV ""
+#endif
+
 // ── State machine ─────────────────────────────────────────────────────────────
 #define ALIGN_TIMEOUT_MS    5000
 

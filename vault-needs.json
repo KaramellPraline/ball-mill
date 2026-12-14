@@ -1,0 +1,14 @@
+{
+  "_comment": "Zugangsdaten, die dieses Projekt vom KP Vault braucht. Der Build (tools/vault_credentials.py) liest sie aus ~/.secrets/env/<env_file> und erzeugt include/credentials.h (git-ignoriert). Werte stehen nie im Repo. Fehlendes anfragen: kpv_match_needs / kpv_request_human.",
+  "project": "ball-mill",
+  "needs": [
+    {"define": "DEFAULT_WIFI_SSID",     "var": "WIFI_SSID",     "env_file": "wifi-mcu.env", "vault_object": "TODO: WLAN-Objekt (nur 2,4 GHz)"},
+    {"define": "DEFAULT_WIFI_PASSWORD", "var": "WIFI_PASSWORD", "env_file": "wifi-mcu.env", "secret": true},
+    {"define": "DEFAULT_MQTT_HOST",     "value": "192.168.74.90"},
+    {"define": "DEFAULT_MQTT_PORT",     "value": 1883},
+    {"define": "DEFAULT_MQTT_USER",     "value": "ballmill"},
+    {"define": "DEFAULT_MQTT_PASSWORD", "var": "KP_PROXMOX_INFRA_MOSQUITTO_BROKER_BALL_MILL_PASSWORD",
+     "env_file": "kp-proxmox-infra-mosquitto-broker-ball-mill.env",
+     "vault_object": "kp-proxmox-infra-mosquitto-broker-ball-mill", "secret": true}
+  ]
+}

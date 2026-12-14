@@ -10,6 +10,25 @@ static float      s_pidKd  = PID_KD;
 
 void settings_manager_init() {
     s_prefs.begin("settings", false);
+
+    // Vault credentials baked into this build: apply once per new revision (rotation = rebuild + flash)
+    if (strlen(CREDENTIALS_REV) > 0 && s_prefs.getString("cred_rev", "") != CREDENTIALS_REV) {
+        if (strlen(DEFAULT_MQTT_USER) > 0) {
+            s_prefs.putString("mq_host", DEFAULT_MQTT_HOST);
+            s_prefs.putInt("mq_port", DEFAULT_MQTT_PORT);
+            s_prefs.putString("mq_user", DEFAULT_MQTT_USER);
+            if (strlen(DEFAULT_MQTT_PASSWORD) > 0) s_prefs.putString("mq_pass", DEFAULT_MQTT_PASSWORD);
+        }
+        if (strlen(DEFAULT_WIFI_SSID) > 0) {
+            Preferences wifi;
+            wifi.begin("wifi", false);
+            wifi.putString("ssid", DEFAULT_WIFI_SSID);
+            wifi.putString("pass", DEFAULT_WIFI_PASSWORD);
+            wifi.end();
+        }
+        s_prefs.putString("cred_rev", CREDENTIALS_REV);
+        Serial.println("[Settings] Vault credentials applied");
+    }
     s_maxRpm = s_prefs.getInt("max_rpm", MOTOR_MAX_RPM);
     s_pidKp  = s_prefs.getFloat("pid_kp", PID_KP);
     s_pidKi  = s_prefs.getFloat("pid_ki", PID_KI);
@@ -60,10 +79,10 @@ void settings_manager_setPidKd(float kd) {
 
 // ── MQTT ───────────────────────────────────────────────────────
 
-String settings_manager_getMqttHost() { return s_prefs.getString("mq_host", MQTT_DEFAULT_HOST); }
-int    settings_manager_getMqttPort() { return s_prefs.getInt("mq_port", MQTT_DEFAULT_PORT); }
-String settings_manager_getMqttUser() { return s_prefs.getString("mq_user", ""); }
-String settings_manager_getMqttPass() { return s_prefs.getString("mq_pass", ""); }
+String settings_manager_getMqttHost() { return s_prefs.getString("mq_host", DEFAULT_MQTT_HOST); }
+int    settings_manager_getMqttPort() { return s_prefs.getInt("mq_port", DEFAULT_MQTT_PORT); }
+String settings_manager_getMqttUser() { return s_prefs.getString("mq_user", DEFAULT_MQTT_USER); }
+String settings_manager_getMqttPass() { return s_prefs.getString("mq_pass", DEFAULT_MQTT_PASSWORD); }
 String settings_manager_getMqttBase() { return s_prefs.getString("mq_base", MQTT_DEFAULT_BASE); }
 
 void settings_manager_setMqtt(const String& host, int port, const String& user,

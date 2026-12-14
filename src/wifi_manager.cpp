@@ -1,5 +1,5 @@
 #include "wifi_manager.h"
-#include "credentials.h"
+#include "config.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <WiFiUdp.h>

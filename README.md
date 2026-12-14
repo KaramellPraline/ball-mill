@@ -55,3 +55,6 @@ cd android
 ## Notes
 - If you update the ESP behavior, also update `SPEC.md` with the new telemetry or control contract.
 - If you update the Android UI, document the UI flow and any changed screens in `SPEC.md`.
+
+## Zugangsdaten aus dem KP Vault
+`vault-needs.json` listet die benötigten Werte (WLAN, MQTT). Beim Build erzeugt `tools/vault_credentials.py` (PlatformIO `extra_scripts`) daraus die git-ignorierte `include/credentials.h` aus `~/.secrets/env/*.env` bzw. Umgebungsvariablen; Werte werden nie ausgegeben. Beim ersten Start mit neuer `CREDENTIALS_REV` schreibt die Firmware sie in den NVS (WLAN + MQTT). Rotation = `pio run -t upload`. Fehlende Werte: `kpv_match_needs` / `kpv_request_human`. Für andere MCU-Projekte Skript + `vault-needs.json` kopieren.

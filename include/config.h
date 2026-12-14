@@ -6,7 +6,8 @@
 #define MOTOR_DIR_PIN       17
 #define HALL_PIN            18
 #define LED_ONBOARD_PIN     2     // Built-in LED
-#define LED_STRIP_PIN       19    // External LED strip via MOSFET (LEDC ch 1)
+#define LED_STRIP_PIN       19    // WS2812B data (3.3 V -> 5 V level shifter, e.g. 74HCT125, recommended)
+#define LED_COUNT           8     // number of WS2812B pixels
 
 // ── Motor PWM (LEDC channel 0) ────────────────────────────────────────────────
 #define PWM_FREQ_HZ         5000
@@ -19,19 +20,21 @@
 #define RAMP_STEP_MS        20
 #define RAMP_STEP_SIZE      3
 
-// ── LED strip PWM (LEDC channel 1) ────────────────────────────────────────────
-#define LED_PWM_FREQ_HZ     1000
-#define LED_PWM_RESOLUTION  8
+// ── LED strip (WS2812B) ──────────────────────────────────────────
+#define LED_UPDATE_MS       30
+#define LED_DEFAULT_BRIGHT  60          // 0-255, status mode
 
 // ── Hall sensor ───────────────────────────────────────────────────────────────
 #define GEAR_RATIO          1.0f
-#define HALL_TIMEOUT_MS     5000
+#define HALL_TIMEOUT_MS     5000        // minimum stall timeout (scaled up for slow RPM)
+#define HALL_PULSES_PER_REV 1           // magnets in the drum (more magnets = faster PID feedback)
+#define HALL_DEBOUNCE_US    5000        // ignore pulses closer than this
 #define RPM_EMA_ALPHA       0.25f
 
 // ── PID speed controller ──────────────────────────────────────────────────────
-#define PID_KP              2.0f
-#define PID_KI              0.8f
-#define PID_KD              0.05f
+#define PID_KP              0.8f        // duty per RPM; PID runs once per hall pulse
+#define PID_KI              0.4f
+#define PID_KD              0.0f
 #define PID_SAMPLE_MS       50          // 20 Hz update rate
 #define PID_ACTIVATE_RPM    5.0f        // Engage PID once hall RPM exceeds this
 
@@ -40,6 +43,12 @@
 #define INA226_SHUNT_OHM    0.1f        // 0.1 Ω shunt resistor
 #define INA226_MAX_CURRENT  3.0f        // A
 #define POWER_SAMPLE_MS     100         // 10 Hz
+
+// ── MQTT ─────────────────────────────────────────────────────────
+#define MQTT_DEFAULT_HOST   "192.168.74.90"
+#define MQTT_DEFAULT_PORT   1883
+#define MQTT_DEFAULT_BASE   "ballmill"
+#define MQTT_TELEMETRY_MS   1000
 
 // ── State machine ─────────────────────────────────────────────────────────────
 #define ALIGN_TIMEOUT_MS    5000

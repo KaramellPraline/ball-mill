@@ -8,6 +8,14 @@ This repository contains an ESP32 firmware and an Android app for controlling a 
 - Streams telemetry including elapsed time, RPM, revolutions, power and status
 - Supports runtime adjustments and persisted motor/PID settings
 
+## Web UI + MQTT (v2.3)
+- Web UI on the ESP32: `http://<esp-ip>/` — mode Umdrehungen/Zeit/Manuell (revs <-> time linked via speed), ETA + finish time, live RPM chart, LED control, PID/MQTT settings.
+- MQTT (default broker `192.168.74.90:1883`, configurable in the UI): `ballmill/telemetry` (1 s), `ballmill/status` (online/offline, retained), commands on `ballmill/cmd/{start,pause,stop,rpm,config,led,brightness}`.
+- LEDs: WS2812B on GPIO19 (`LED_COUNT`, 3.3 V -> 5 V level shifter recommended). Blue = ready, green bar = progress, orange = paused, cyan = aligning, red = fault.
+- PID runs once per hall pulse (`HALL_PULSES_PER_REV` magnets). Stall watchdog stops the motor if no hall pulse arrives.
+- Local WiFi defaults: create `include/credentials.h` (git-ignored) with `DEFAULT_WIFI_SSID` / `DEFAULT_WIFI_PASSWORD` (may be empty; BLE provisioning).
+- Motor MOSFET: low-side N-channel logic-level on GPIO16 (PWM 5 kHz), flyback diode across the motor.
+
 ## Repository structure
 - `src/`, `include/` — ESP32 firmware source and headers
 - `android/` — Android app project

@@ -10,6 +10,7 @@
 #include "telemetry.h"
 #include "power_monitor.h"
 #include "led_control.h"
+#include "mqtt_client.h"
 
 void setup() {
     Serial.begin(115200);
@@ -40,6 +41,7 @@ void setup() {
         Serial.println("[Boot] No WiFi — waiting for BLE provisioning");
     }
 
+    mqttClient_init();
     Serial.println("[Boot] Ready");
 }
 
@@ -60,6 +62,8 @@ void loop() {
         bleService_sendWifiStatus(true, wifiManager_getIp());
     }
 
+    ledControl_update();
+    mqttClient_loop();
     telemetry_push();
     server_loop();
 }

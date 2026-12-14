@@ -5,6 +5,8 @@
 #include "settings_manager.h"
 #include "telemetry.h"
 #include "led_control.h"
+#include "mqtt_client.h"
+#include "webui.h"
 #include <ESPAsyncWebServer.h>
 #include <ArduinoJson.h>
 
@@ -58,7 +60,7 @@ static void onBodyChunk(AsyncWebServerRequest* req,
 
 // ── Route handlers ────────────────────────────────────────────────────────────
 
-static bool parseConfig(const String& body) {
+bool server_parseConfig(const String& body) {
     StaticJsonDocument<256> doc;
     if (deserializeJson(doc, body) != DeserializationError::Ok) return false;
 
@@ -76,7 +78,7 @@ static bool parseConfig(const String& body) {
     return true;
 }
 
-static bool parseRuntimeUpdate(const String& body) {
+bool server_parseRuntimeUpdate(const String& body) {
     StaticJsonDocument<128> doc;
     if (deserializeJson(doc, body) != DeserializationError::Ok) return false;
     if (doc.containsKey("rpm"))   stateMachine_setRpm(doc["rpm"]);
@@ -135,7 +137,7 @@ void server_init() {
         },
         nullptr,
         [](AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
-            onBodyChunk(req, data, len, index, total, parseConfig);
+            onBodyChunk(req, data, len, index, total, server_parseConfig);
         }
     );
 
@@ -163,7 +165,7 @@ void server_init() {
         },
         nullptr,
         [](AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
-            onBodyChunk(req, data, len, index, total, parseRuntimeUpdate);
+            onBodyChunk(req, data, len, index, total, server_parseRuntimeUpdate);
         }
     );
 
@@ -192,15 +194,58 @@ void server_init() {
             onBodyChunk(req, data, len, index, total, [](const String& body) {
                 StaticJsonDocument<64> doc;
                 if (deserializeJson(doc, body) != DeserializationError::Ok) return false;
-                String state = doc["state"] | "off";
-                uint8_t brightness = doc["brightness"] | 255;
-                ledControl_set(state == "on", brightness);
+                String state = doc["state"] | "auto";
+                if (doc.containsKey("brightness")) ledControl_setBrightness(constrain((int)doc["brightness"], 1, 255));
+                if      (state == "on")   ledControl_setMode(LedMode::WHITE);
+                else if (state == "off")  ledControl_setMode(LedMode::OFF);
+                else                      ledControl_setMode(LedMode::AUTO);
                 return true;
             });
         }
     );
 
     // GET /identify — fingerprint for auto-discovery
+    s_server.on("/", HTTP_GET, [](AsyncWebServerRequest* req) {
+        req->send_P(200, "text/html; charset=utf-8", WEBUI_HTML);
+    });
+
+    s_server.on("/control/settings", HTTP_GET, [](AsyncWebServerRequest* req) {
+        StaticJsonDocument<384> doc;
+        doc["max_rpm"] = settings_manager_getMaxRpm();
+        doc["pid_kp"]  = settings_manager_getPidKp();
+        doc["pid_ki"]  = settings_manager_getPidKi();
+        doc["pid_kd"]  = settings_manager_getPidKd();
+        doc["pulses_per_rev"] = HALL_PULSES_PER_REV;
+        doc["mqtt_host"] = settings_manager_getMqttHost();
+        doc["mqtt_port"] = settings_manager_getMqttPort();
+        doc["mqtt_user"] = settings_manager_getMqttUser();
+        doc["mqtt_base"] = settings_manager_getMqttBase();
+        String out; serializeJson(doc, out);
+        auto* res = req->beginResponse(200, "application/json", out);
+        addCors(res); req->send(res);
+    });
+
+    s_server.on("/control/mqtt", HTTP_POST,
+        [](AsyncWebServerRequest* req) {
+            auto* ctx = static_cast<BodyCtx*>(req->_tempObject);
+            if (ctx && ctx->ok) sendOk(req);
+            else sendErr(req, "invalid json");
+            delete ctx; req->_tempObject = nullptr;
+        },
+        nullptr,
+        [](AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
+            onBodyChunk(req, data, len, index, total, [](const String& body) {
+                StaticJsonDocument<256> doc;
+                if (deserializeJson(doc, body) != DeserializationError::Ok) return false;
+                settings_manager_setMqtt(doc["host"] | "", doc["port"] | MQTT_DEFAULT_PORT,
+                                         doc["user"] | "", doc["pass"] | "",
+                                         doc["base"] | MQTT_DEFAULT_BASE);
+                mqttClient_reconfigure();
+                return true;
+            });
+        }
+    );
+
     s_server.on("/identify", HTTP_GET, [](AsyncWebServerRequest* req) {
         auto* res = req->beginResponse(200, "text/plain", "ESP_KUGELMUEHLE_V1");
         addCors(res);

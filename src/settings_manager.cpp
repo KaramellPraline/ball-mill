@@ -57,3 +57,20 @@ void settings_manager_setPidKd(float kd) {
     s_pidKd = kd;
     s_prefs.putFloat("pid_kd", s_pidKd);
 }
+
+// ── MQTT ───────────────────────────────────────────────────────
+
+String settings_manager_getMqttHost() { return s_prefs.getString("mq_host", MQTT_DEFAULT_HOST); }
+int    settings_manager_getMqttPort() { return s_prefs.getInt("mq_port", MQTT_DEFAULT_PORT); }
+String settings_manager_getMqttUser() { return s_prefs.getString("mq_user", ""); }
+String settings_manager_getMqttPass() { return s_prefs.getString("mq_pass", ""); }
+String settings_manager_getMqttBase() { return s_prefs.getString("mq_base", MQTT_DEFAULT_BASE); }
+
+void settings_manager_setMqtt(const String& host, int port, const String& user,
+                              const String& pass, const String& base) {
+    s_prefs.putString("mq_host", host);
+    s_prefs.putInt("mq_port", port);
+    s_prefs.putString("mq_user", user);
+    if (pass.length()) s_prefs.putString("mq_pass", pass);   // empty = keep existing
+    s_prefs.putString("mq_base", base);
+}

@@ -2,7 +2,7 @@
 #include "credentials.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
-#include <WiFiUDP.h>
+#include <WiFiUdp.h>
 #include <Preferences.h>
 
 static Preferences  s_prefs;

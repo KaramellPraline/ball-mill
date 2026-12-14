@@ -13,8 +13,9 @@ static unsigned long s_runStart      = 0;
 static unsigned long s_alignStart    = 0;
 
 static PidController s_pid;
-static unsigned long s_lastPidMs = 0;
+static uint32_t      s_lastSeq   = 0;
 static bool          s_pidActive = false;
+static char          s_fault[24] = "";
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
@@ -34,7 +35,7 @@ static bool targetReached() {
         case RunMode::TIME:
             return elapsed() >= s_config.value;
         case RunMode::ROTATIONS:
-            return (int)hallSensor_getCount() >= s_config.value;
+            return (int)hallSensor_getRevolutions() >= s_config.value;
         default:
             return false;
     }
@@ -68,18 +69,34 @@ void stateMachine_tick() {
                 enterAligning();
                 break;
             }
-            // PID speed control — engage once hall sensor has feedback
-            unsigned long now = millis();
-            if (now - s_lastPidMs >= (unsigned long)PID_SAMPLE_MS) {
-                float hallRpm = hallSensor_getRpm();
-                float dt = (now - s_lastPidMs) / 1000.0f;
-                s_lastPidMs = now;
-
-                if (!s_pidActive && hallRpm >= PID_ACTIVATE_RPM) {
-                    pid_seedIntegral(s_pid, motor_getTargetDuty());
-                    s_pidActive = true;
+            // Stall watchdog: no hall pulse for much longer than one revolution
+            {
+                float rpm = max((float)s_config.rpm, 1.0f);
+                uint32_t revMs = (uint32_t)(60000.0f / rpm / HALL_PULSES_PER_REV);
+                uint32_t limit = max((uint32_t)HALL_TIMEOUT_MS, revMs * 3);
+                uint32_t silent = hallSensor_msSinceLastPulse();
+                uint32_t sinceStart = millis() - s_runStart;
+                if (sinceStart > limit + 2000 && (silent == UINT32_MAX || silent > limit)) {
+                    s_elapsedAtPause = elapsedMs();
+                    motor_stop();
+                    s_state = MillState::IDLE;
+                    strlcpy(s_fault, "hall_timeout", sizeof(s_fault));
+                    Serial.println("[SM] FAULT: no hall pulses -> stopped");
+                    break;
                 }
-                if (s_pidActive && hallRpm > 0.0f) {
+            }
+            // PID speed control: one update per hall pulse (1 pulse = 1 fresh RPM sample)
+            uint32_t seq = hallSensor_getPulseSeq();
+            if (seq != s_lastSeq) {
+                s_lastSeq = seq;
+                uint32_t iv = hallSensor_getIntervalUs();
+                if (iv > 0) {
+                    float dt = iv / 1e6f;
+                    float hallRpm = hallSensor_getInstantRpm();
+                    if (!s_pidActive) {
+                        pid_seedIntegral(s_pid, motor_getTargetDuty());
+                        s_pidActive = true;
+                    }
                     float out = pid_compute(s_pid, (float)s_config.rpm, hallRpm, dt);
                     motor_setTargetDuty((int)out);
                 }
@@ -124,7 +141,8 @@ void stateMachine_start() {
         s_aligned   = false;
         s_state     = MillState::RUNNING;
         s_pidActive = false;
-        s_lastPidMs = millis();
+        s_lastSeq   = hallSensor_getPulseSeq();
+        s_fault[0]  = 0;
         pid_init(s_pid,
             settings_manager_getPidKp(),
             settings_manager_getPidKi(),
@@ -179,3 +197,30 @@ const char* stateMachine_getStatusString() {
         default:                  return "stopped";
     }
 }
+
+const char* stateMachine_getFault()   { return s_fault; }
+RunMode     stateMachine_getMode()    { return s_config.mode; }
+int         stateMachine_getValue()   { return s_config.value; }
+
+// Progress 0..1 (or -1 for manual mode)
+float stateMachine_getProgress() {
+    if (s_config.mode == RunMode::MANUAL || s_config.value <= 0) return -1.0f;
+    float done = (s_config.mode == RunMode::TIME) ? (float)elapsed()
+                                                  : (float)hallSensor_getRevolutions();
+    return constrain(done / (float)s_config.value, 0.0f, 1.0f);
+}
+
+// Remaining seconds (running/paused) or planned duration (idle); -1 for manual mode
+int stateMachine_getEtaSeconds() {
+    if (s_config.mode == RunMode::MANUAL) return -1;
+    bool active = (s_state == MillState::RUNNING || s_state == MillState::PAUSED);
+    if (s_config.mode == RunMode::TIME)
+        return active ? max(0, s_config.value - elapsed()) : s_config.value;
+    float rpm = (float)max(s_config.rpm, 1);
+    float rpmMeasured = hallSensor_getRpm();
+    if (active && rpmMeasured > 1.0f) rpm = rpmMeasured;
+    float remaining = active ? max(0, s_config.value - (int)hallSensor_getRevolutions())
+                             : (float)s_config.value;
+    return (int)(remaining / rpm * 60.0f + 0.5f);
+}
+bool        stateMachine_isPidActive() { return s_pidActive; }

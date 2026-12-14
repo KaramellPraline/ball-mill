@@ -28,3 +28,9 @@ int        stateMachine_getElapsed();
 int        stateMachine_getTargetRpm();
 bool       stateMachine_isAligned();
 const char* stateMachine_getStatusString();
+const char* stateMachine_getFault();       // "" or e.g. "hall_timeout"
+RunMode     stateMachine_getMode();
+int         stateMachine_getValue();
+float       stateMachine_getProgress();    // 0..1, -1 = manual
+int         stateMachine_getEtaSeconds();  // remaining (running) / planned (idle), -1 = manual
+bool        stateMachine_isPidActive();
